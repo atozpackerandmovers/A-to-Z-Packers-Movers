@@ -481,6 +481,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   if (areas.length === 1 && areas[0] === 'patia') {
     document.getElementById('homepage-hero-title').textContent = 'Packers & Movers in Patia, Bhubaneswar';
     document.getElementById('subtitle').textContent = 'Home shifting from Patia, with packing, loading and doorstep delivery.';
+  } else if (areas.length === 1 && areas[0] === 'bhubaneswar') {
+    document.getElementById('homepage-hero-title').textContent = 'Packers & Movers in Bhubaneswar';
+    document.getElementById('subtitle').textContent = 'Home shifting in Bhubaneswar, with packing, loading and doorstep delivery.';
   } else {
     const city = urlParams.get('city');
     if (city) document.getElementById('cityName').textContent = city;
