@@ -478,6 +478,36 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <script>
   const urlParams = new URLSearchParams(window.location.search);
   const areas = urlParams.getAll('area');
+  // The already-published area variants below retain their exact copy.
+  const districtHeroNames = new Map([
+    ['angul', 'Angul'],
+    ['boudh', 'Boudh'],
+    ['balangir', 'Balangir'],
+    ['bargarh', 'Bargarh'],
+    ['bhadrak', 'Bhadrak'],
+    ['deogarh', 'Deogarh'],
+    ['dhenkanal', 'Dhenkanal'],
+    ['ganjam', 'Ganjam'],
+    ['gajapati', 'Gajapati'],
+    ['jharsuguda', 'Jharsuguda'],
+    ['jagatsinghapur', 'Jagatsinghapur'],
+    ['khordha', 'Khordha'],
+    ['keonjhar', 'Keonjhar'],
+    ['kalahandi', 'Kalahandi'],
+    ['kandhamal', 'Kandhamal'],
+    ['koraput', 'Koraput'],
+    ['kendrapara', 'Kendrapara'],
+    ['malkangiri', 'Malkangiri'],
+    ['mayurbhanj', 'Mayurbhanj'],
+    ['nabarangpur', 'Nabarangpur'],
+    ['nuapada', 'Nuapada'],
+    ['nayagarh', 'Nayagarh'],
+    ['puri', 'Puri'],
+    ['sambalpur', 'Sambalpur'],
+    ['subarnapur', 'Subarnapur'],
+    ['sundargarh', 'Sundargarh'],
+  ]);
+  const districtHeroName = areas.length === 1 ? districtHeroNames.get(areas[0]) : undefined;
   if (areas.length === 1 && areas[0] === 'patia') {
     document.getElementById('homepage-hero-title').textContent = 'Packers & Movers in Patia, Bhubaneswar';
     document.getElementById('subtitle').textContent = 'Home shifting from Patia, with packing, loading and doorstep delivery.';
@@ -502,6 +532,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   } else if (areas.length === 1 && areas[0] === 'jajpur') {
     document.getElementById('homepage-hero-title').textContent = 'Packers & Movers in Jajpur';
     document.getElementById('subtitle').textContent = 'Home shifting in Jajpur, with packing, loading and doorstep delivery.';
+  } else if (districtHeroName) {
+    document.getElementById('homepage-hero-title').textContent = `Packers & Movers in ${districtHeroName}`;
+    document.getElementById('subtitle').textContent = `Home shifting in ${districtHeroName}, with packing, loading and doorstep delivery.`;
   } else {
     const city = urlParams.get('city');
     if (city) document.getElementById('cityName').textContent = city;
