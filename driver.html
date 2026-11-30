@@ -1,15 +1,21 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <script src="gps-eta-view.js?v=20261021-stability1"></script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <title>A TO Z Driver Portal - Odia Daily Check 2026.08.02.3</title>
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.10.0/firebase-app.js" crossorigin>
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.10.0/firebase-firestore.js" crossorigin>
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.10.0/firebase-database.js" crossorigin>
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.10.0/firebase-auth.js" crossorigin>
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.10.0/firebase-storage.js" crossorigin>
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.10.0/firebase-functions.js" crossorigin>
+  <script defer src="gps-eta-view.js?v=20261021-stability1"></script>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
-  <script src="https://cdn.jsdelivr.net/npm/lucide@0.263.0/dist/umd/lucide.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/lucide@0.263.0/dist/umd/lucide.min.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <style>
     *{box-sizing:border-box} html,body{min-height:100%;height:auto;overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch} body{font-family:'DM Sans',sans-serif;background:#eef2f7;color:#0f172a}.glass{background:rgba(255,255,255,.88);backdrop-filter:blur(16px)}.chip{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:999px;font-size:11px;font-weight:900}.navbtn.active{background:#0f172a;color:#fff;box-shadow:0 12px 28px rgba(15,23,42,.22)}.card{background:white;border:1px solid #e2e8f0;border-radius:24px;box-shadow:0 16px 38px rgba(15,23,42,.08)}.field{width:100%;border:1px solid #cbd5e1;border-radius:14px;padding:12px 13px;font-size:14px;outline:none;background:#fff}.field:focus{border-color:#2563eb;box-shadow:0 0 0 4px rgba(37,99,235,.13)}.btn{border-radius:15px;padding:12px 14px;font-weight:900;font-size:14px;display:inline-flex;align-items:center;justify-content:center;gap:7px}.toast{animation:slideIn .25s ease}@keyframes slideIn{from{opacity:0;transform:translateY(-12px)}to{opacity:1;transform:translateY(0)}}.safe-area{padding-bottom:180px}.bottom-nav{display:none}@media(max-width:780px){.safe-area{padding-bottom:220px!important}.desktop-nav{display:none}.bottom-nav{display:flex;overflow-x:auto;scrollbar-width:none;position:fixed;left:0;right:0;bottom:0;z-index:50;background:#fff;border-top:1px solid #e2e8f0;padding:7px;gap:5px}.bottom-nav::-webkit-scrollbar{display:none}.bottom-nav button{flex:0 0 76px;font-size:10px;border-radius:13px;padding:8px 3px;font-weight:900}.grid-auto{grid-template-columns:1fr!important}.card{border-radius:20px}.top-title{font-size:22px!important}.hide-mobile{display:none!important}} 
@@ -116,10 +122,10 @@
 
 </style>
 <link rel="stylesheet" href="vehicle-documents.css?v=20260928-1">
-<script src="attendance-rules.js?v=20261002-1"></script>
+<script defer src="attendance-rules.js?v=20261002-1"></script>
 <link rel="stylesheet" href="salary-overview.css?v=20261002-2">
-<script src="salary-advance-ledger.js?v=20261008-1"></script>
-<script src="salary-overview.js?v=20261008-1"></script>
+<script defer src="salary-advance-ledger.js?v=20261008-1"></script>
+<script defer src="salary-overview.js?v=20261008-1"></script>
 </head>
 <body class="min-h-screen">
   <div class="bg-gradient-to-br from-slate-900 via-blue-900 to-emerald-900 text-white px-4 py-5 sticky top-0 z-40 no-print">
@@ -177,10 +183,10 @@
   <div id="bottomNav" class="bottom-nav no-print"></div>
   <div id="toast" class="fixed top-4 right-4 z-[80] hidden"><div class="toast rounded-xl bg-emerald-600 text-white px-4 py-3 text-sm font-black shadow-xl"></div></div>
 
-  <script src="fuel-ledger.js?v=20261004-1"></script>
-  <script src="repair-entry.js?v=20260928-1"></script>
-  <script src="vehicle-documents.js?v=20260928-1"></script>
-  <script src="vehicle-documents-store.js?v=20260928-1"></script>
+  <script defer src="fuel-ledger.js?v=20261004-1"></script>
+  <script defer src="repair-entry.js?v=20260928-1"></script>
+  <script defer src="vehicle-documents.js?v=20260928-1"></script>
+  <script defer src="vehicle-documents-store.js?v=20260928-1"></script>
   <script type="module">
     import { initializeApp, getApps, getApp } from 'https://www.gstatic.com/firebasejs/12.10.0/firebase-app.js';
     import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot, getDocs, runTransaction, serverTimestamp, query, where, writeBatch } from 'https://www.gstatic.com/firebasejs/12.10.0/firebase-firestore.js';
