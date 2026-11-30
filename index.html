@@ -558,6 +558,55 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     if (city) document.getElementById('cityName').textContent = city;
   }
 </script>
+<script id="az-bbi-speed">
+(() => {
+  const q = new URLSearchParams(location.search);
+  const cities = q.getAll('city'), areas = q.getAll('area');
+  const on = cities.length === 1 && cities[0] === 'BHUBANESWAR' &&
+    areas.length === 1 && areas[0] === 'bhubaneswar';
+  let observer;
+  function fill(template, placeholder) {
+    const frame = template.content.firstElementChild.cloneNode(true);
+    if (placeholder) placeholder.replaceWith(frame);
+    else template.after(frame);
+  }
+  function media(script) {
+    const source = script.previousElementSibling;
+    if (!on) { fill(source); return; }
+    if (source.hasAttribute('data-az-video')) {
+      if (typeof IntersectionObserver !== 'function') {
+        const frame = source.content.firstElementChild.cloneNode(true);
+        frame.loading = 'lazy';
+        source.after(frame);
+        return;
+      }
+      const slot = document.createElement('div');
+      slot.className = source.content.firstElementChild.className;
+      slot.setAttribute('aria-hidden', 'true');
+      slot.setAttribute('data-az-video-slot', '');
+      source.after(slot);
+      observer ??= new IntersectionObserver((entries) => {
+        for (const {target, isIntersecting} of entries) {
+          if (!isIntersecting) continue;
+          observer.unobserve(target);
+          fill(target.previousElementSibling, target);
+        }
+      }, {rootMargin: '340px 0px', threshold: 0});
+      observer.observe(slot);
+      return;
+    }
+    const thumb = source.content.firstElementChild.cloneNode(true);
+    thumb.removeAttribute('src');
+    thumb.loading = 'lazy';
+    thumb.decoding = 'async';
+    thumb.sizes = '(min-width: 1024px) 360px, (min-width: 768px) 48vw, 94vw';
+    thumb.srcset = source.dataset.azSrcset;
+    thumb.src = source.dataset.azSrc;
+    source.after(thumb);
+  }
+  window.azBbiSpeedMedia = media;
+})();
+</script>
 <div class="flex flex-col sm:flex-row gap-4 justify-center lg:justify-start">
 <button class="bg-white text-blue-600 px-8 py-3 rounded-lg font-semibold hover:bg-gray-100 transition-colors" onclick="document.getElementById('quick-quote').scrollIntoView({behavior: 'smooth'})">
                                 Get Free Quote
@@ -708,7 +757,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <!-- House Relocation – Professional House Shifting -->
 <div class="bg-white rounded-lg shadow-lg hover:shadow-xl transition-shadow overflow-hidden">
 <div class="w-full h-56 bg-gray-100 flex items-center justify-center">
-<img alt="House Relocation – Professional House Shifting" class="w-full h-full object-cover" src="https://i.postimg.cc/T1JH5wkM/file-000000006c6c61fb8897fe5aef4c6f90-1.png"/>
+<template data-az-srcset="/assets/bbi-speed/household-384.webp 384w, /assets/bbi-speed/household-768.webp 768w, /assets/bbi-speed/household-800.webp 800w" data-az-src="/assets/bbi-speed/household-800.webp"><img alt="House Relocation – Professional House Shifting" class="w-full h-full object-cover" src="https://i.postimg.cc/T1JH5wkM/file-000000006c6c61fb8897fe5aef4c6f90-1.png"/></template><script>window.azBbiSpeedMedia(document.currentScript);</script><noscript><img alt="House Relocation – Professional House Shifting" class="w-full h-full object-cover" src="https://i.postimg.cc/T1JH5wkM/file-000000006c6c61fb8897fe5aef4c6f90-1.png"/></noscript>
 </div>
 <div class="p-6">
 <h3 class="text-xl font-semibold mb-2">House Relocation – Professional House Shifting</h3>
@@ -721,7 +770,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <!-- Office Moving – Fast & Reliable Relocation -->
 <div class="bg-white rounded-lg shadow-lg hover:shadow-xl transition-shadow overflow-hidden">
 <div class="w-full h-56 bg-gray-100 flex items-center justify-center">
-<img alt="Office Moving – Fast &amp; Reliable Relocation" class="w-full h-full object-cover" src="https://i.postimg.cc/nrJPL7GG/file-00000000c11461f581f7cf8d183f3074-2.png"/>
+<template data-az-srcset="/assets/bbi-speed/office-384.webp 384w, /assets/bbi-speed/office-533.webp 533w" data-az-src="/assets/bbi-speed/office-533.webp"><img alt="Office Moving – Fast &amp; Reliable Relocation" class="w-full h-full object-cover" src="https://i.postimg.cc/nrJPL7GG/file-00000000c11461f581f7cf8d183f3074-2.png"/></template><script>window.azBbiSpeedMedia(document.currentScript);</script><noscript><img alt="Office Moving – Fast &amp; Reliable Relocation" class="w-full h-full object-cover" src="https://i.postimg.cc/nrJPL7GG/file-00000000c11461f581f7cf8d183f3074-2.png"/></noscript>
 </div>
 <div class="p-6">
 <h3 class="text-xl font-semibold mb-2">Office Moving – Fast &amp; Reliable Relocation</h3>
@@ -734,7 +783,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <!-- Packers and Movers Team – Top Rated Shifting Service -->
 <div class="bg-white rounded-lg shadow-lg hover:shadow-xl transition-shadow overflow-hidden">
 <div class="w-full h-56 bg-gray-100 flex items-center justify-center">
-<img alt="Packers and Movers Team – Top Rated Shifting Service" class="w-full h-full object-cover" src="https://i.postimg.cc/6Q8SbBQn/file-000000008ae861f88406da030ad3854f-2.png"/>
+<template data-az-srcset="/assets/bbi-speed/team-384.webp 384w, /assets/bbi-speed/team-768.webp 768w, /assets/bbi-speed/team-1024.webp 1024w" data-az-src="/assets/bbi-speed/team-1024.webp"><img alt="Packers and Movers Team – Top Rated Shifting Service" class="w-full h-full object-cover" src="https://i.postimg.cc/6Q8SbBQn/file-000000008ae861f88406da030ad3854f-2.png"/></template><script>window.azBbiSpeedMedia(document.currentScript);</script><noscript><img alt="Packers and Movers Team – Top Rated Shifting Service" class="w-full h-full object-cover" src="https://i.postimg.cc/6Q8SbBQn/file-000000008ae861f88406da030ad3854f-2.png"/></noscript>
 </div>
 <div class="p-6">
 <h3 class="text-xl font-semibold mb-2">Packers and Movers Team – Top Rated Shifting Service</h3>
@@ -1104,21 +1153,21 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
 <!-- Video 1 -->
 <div class="bg-gray-100 rounded-lg shadow hover:shadow-lg transition-shadow overflow-hidden">
-<iframe allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen="" class="w-full h-64 md:h-72 lg:h-64" frameborder="0" src="https://www.youtube.com/embed/qRrDg1oy_H0" title="YouTube video player"></iframe>
+<template data-az-video><iframe allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen="" class="w-full h-64 md:h-72 lg:h-64" frameborder="0" src="https://www.youtube.com/embed/qRrDg1oy_H0" title="YouTube video player"></iframe></template><script>window.azBbiSpeedMedia(document.currentScript);</script><noscript><iframe allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen="" class="w-full h-64 md:h-72 lg:h-64" frameborder="0" src="https://www.youtube.com/embed/qRrDg1oy_H0" title="YouTube video player"></iframe></noscript>
 <div class="p-4">
 <h3 class="text-lg font-semibold">Video 1</h3>
 </div>
 </div>
 <!-- Video 2 -->
 <div class="bg-gray-100 rounded-lg shadow hover:shadow-lg transition-shadow overflow-hidden">
-<iframe allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen="" class="w-full h-64 md:h-72 lg:h-64" frameborder="0" src="https://www.youtube.com/embed/0_orqbAOB7A" title="YouTube video player"></iframe>
+<template data-az-video><iframe allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen="" class="w-full h-64 md:h-72 lg:h-64" frameborder="0" src="https://www.youtube.com/embed/0_orqbAOB7A" title="YouTube video player"></iframe></template><script>window.azBbiSpeedMedia(document.currentScript);</script><noscript><iframe allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen="" class="w-full h-64 md:h-72 lg:h-64" frameborder="0" src="https://www.youtube.com/embed/0_orqbAOB7A" title="YouTube video player"></iframe></noscript>
 <div class="p-4">
 <h3 class="text-lg font-semibold">Video 2</h3>
 </div>
 </div>
 <!-- Video 3 -->
 <div class="bg-gray-100 rounded-lg shadow hover:shadow-lg transition-shadow overflow-hidden">
-<iframe allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen="" class="w-full h-64 md:h-72 lg:h-64" frameborder="0" src="https://www.youtube.com/embed/8QSaVul9QE0" title="YouTube video player"></iframe>
+<template data-az-video><iframe allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen="" class="w-full h-64 md:h-72 lg:h-64" frameborder="0" src="https://www.youtube.com/embed/8QSaVul9QE0" title="YouTube video player"></iframe></template><script>window.azBbiSpeedMedia(document.currentScript);</script><noscript><iframe allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen="" class="w-full h-64 md:h-72 lg:h-64" frameborder="0" src="https://www.youtube.com/embed/8QSaVul9QE0" title="YouTube video player"></iframe></noscript>
 <div class="p-4">
 <h3 class="text-lg font-semibold">Video 3</h3>
 </div>
