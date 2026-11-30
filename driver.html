@@ -156,6 +156,31 @@
       </div>
     </section>
 
+
+    <script>
+    (() => {
+      // Show only last-known display names while the Firebase modules are still downloading.
+      // Authentication and active-staff checks still run in the original login flow below.
+      const key='azp_driver_portal_roster_names_v1';
+      let data=null;
+      try {
+        const entry=JSON.parse(localStorage.getItem(key)||'null');
+        if(entry&&entry.time<=Date.now()&&Date.now()-entry.time<86400000)data=entry;
+      } catch(_) {}
+      const role=document.getElementById('loginRole'),name=document.getElementById('loginName');
+      function cachedNames(which){
+        const names=data?.roles?.[which];
+        return Array.isArray(names)?names.filter(n=>typeof n==='string'&&n.trim()).slice(0,1000):[];
+      }
+      function preview(){
+        const names=role.value==='Admin Preview'?['Manoj Kumar Swain','Office Admin']:cachedNames(role.value);
+        name.replaceChildren(new Option(names.length?'-- Select your own name --':'Loading staff names…',''),...names.map(n=>new Option(n,n)));
+      }
+      role.addEventListener('change',preview);preview();
+      window.azpDriverRosterPreview={key,cachedNames,stop:()=>role.removeEventListener('change',preview)};
+    })();
+    </script>
+
     <section id="appPanel" class="hidden">
       <div id="notificationBlinkArea"></div>
       <div class="card p-4 md:p-5 mb-4">
@@ -741,7 +766,8 @@
       if(!roleEl || !nameEl) return;
       const role=roleEl.value;
       const previousName=String(nameEl.value||'').trim();
-      const names=role==='Admin Preview'?['Manoj Kumar Swain','Office Admin']:namesForRole(role);
+      const currentNames=role==='Admin Preview'?['Manoj Kumar Swain','Office Admin']:namesForRole(role);
+      const names=!executionReady&&!earlyRosterReady&&!currentNames.length ? window.azpDriverRosterPreview?.cachedNames(role)||[] : currentNames;
       // Keep every staff name, including Bapun Rout, but never auto-select the first record.
       const placeholder=names.length||executionReady||earlyRosterReady?'-- Select your own name --':executionUnavailable?'Staff names unavailable. Reconnect and reload.':'Loading staff names…';
       const markup=`<option value="">${placeholder}</option>`+names.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('');
@@ -752,7 +778,18 @@
       const exact=names.find(n=>nameKey(n)===nameKey(previousName));
       nameEl.value=exact||'';
     };
+    window.azpDriverRosterPreview?.stop();
     document.getElementById('loginRole').addEventListener('change',window.refreshNames);
+    let savedRosterSignature=null;
+    function saveRosterPreview(){
+      const key=window.azpDriverRosterPreview?.key;
+      if(!key)return;
+      const roles={Driver:namesForRole('Driver'),Worker:namesForRole('Worker')};
+      const signature=JSON.stringify(roles);
+      if(signature===savedRosterSignature)return;
+      savedRosterSignature=signature;
+      try{localStorage.setItem(key,JSON.stringify({time:Date.now(),roles}));}catch(_){}
+    }
     function staffPasswordRecord(role,name){
       const rn=lower(role), nm=compact(name);
       const rows=all.filter(r=>['staffLoginPassword','staff_login_password','loginPassword','staffPassword'].some(m=>r.module===m||r.collection===m));
@@ -2718,7 +2755,7 @@
       }
       function refresh(){
         rebuildFirebaseRows();
-        if(executionReady)status('Firebase Connected',true);
+        if(executionReady){status('Firebase Connected',true);saveRosterPreview();}
         else if(executionUnavailable)status('Rules Issue',false);
         else if(executionRows.length||planningRows.length)status('Firebase Connected • Cached Data Ready',true);
         if(!currentUser)window.refreshNames();
