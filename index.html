@@ -562,8 +562,13 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 (() => {
   const q = new URLSearchParams(location.search);
   const cities = q.getAll('city'), areas = q.getAll('area');
-  const on = cities.length === 1 && cities[0] === 'BHUBANESWAR' &&
-    areas.length === 1 && areas[0] === 'bhubaneswar';
+  // Apply the same media optimization to localized homepage routes only.
+  const heroAreas = ['patia', 'bhubaneswar', 'berhampur', 'cuttack', 'rayagada',
+    'balasore', 'rourkela', 'jajpur'];
+  const knownArea = areas.length === 1 &&
+    (heroAreas.includes(areas[0]) || districtHeroNames.has(areas[0]));
+  const hasCity = cities.length === 1 && cities[0].trim() !== '';
+  const on = cities.length <= 1 && areas.length <= 1 && (knownArea || hasCity);
   let observer;
   function fill(template, placeholder) {
     const frame = template.content.firstElementChild.cloneNode(true);
