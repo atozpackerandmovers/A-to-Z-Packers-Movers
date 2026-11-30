@@ -144,7 +144,7 @@
       </div>
       <div class="grid grid-cols-1 gap-3">
         <label><span class="font-bold text-sm">Role</span><select id="loginRole" class="field mt-1"><option>Driver</option><option>Worker</option><option>Admin Preview</option></select></label>
-        <label><span class="font-bold text-sm">Name</span><select id="loginName" class="field mt-1"></select></label>
+        <label><span class="font-bold text-sm">Name</span><select id="loginName" class="field mt-1"><option value="">Loading staff names…</option></select></label>
         <label><span class="font-bold text-sm">Password *</span><input id="loginMobile" type="password" class="field mt-1" placeholder="Enter password given by company" autocomplete="current-password"></label>
         <button onclick="login()" class="btn bg-blue-700 hover:bg-blue-800 text-white w-full mt-2">Open My Dashboard</button>
       </div>
@@ -183,7 +183,7 @@
   <script src="vehicle-documents-store.js?v=20260928-1"></script>
   <script type="module">
     import { initializeApp, getApps, getApp } from 'https://www.gstatic.com/firebasejs/12.10.0/firebase-app.js';
-    import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot, getDocs, runTransaction, serverTimestamp, query, writeBatch } from 'https://www.gstatic.com/firebasejs/12.10.0/firebase-firestore.js';
+    import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot, getDocs, runTransaction, serverTimestamp, query, where, writeBatch } from 'https://www.gstatic.com/firebasejs/12.10.0/firebase-firestore.js';
     import { getDatabase, ref as rtdbRef, onValue } from 'https://www.gstatic.com/firebasejs/12.10.0/firebase-database.js';
     import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut as firebaseSignOut, setPersistence, browserLocalPersistence } from 'https://www.gstatic.com/firebasejs/12.10.0/firebase-auth.js';
     import { getStorage, ref as repairStorageRef, uploadBytes as repairUploadBytes, getDownloadURL as repairDownloadURL } from 'https://www.gstatic.com/firebasejs/12.10.0/firebase-storage.js';
@@ -213,7 +213,7 @@
       if(cached&&Array.isArray(cached.planningRows)) planningRows=cached.planningRows;
     }catch(_cacheReadErr){}
     const hasRecordValue=v=>v!==undefined&&v!==null&&!(typeof v==='string'&&v.trim()==='');
-    const planningKey=r=>String(r?.planning_no||r?.planningNo||r?.planning_id||r?.planningId||r?.job_id||r?.jobId||'').trim();
+    const planningKey=r=>String(r?.planning_no||r?.planningNo||r?.planning_id||r?.planningId||r?.plan_no||r?.job_id||r?.jobId||'').trim();
     function mergeNonBlank(base={},overlay={}){
       const out={...base};
       Object.entries(overlay||{}).forEach(([k,v])=>{ if(hasRecordValue(v)) out[k]=v; });
@@ -262,7 +262,22 @@
       const v=nameKey(value);
       return parts.some(part=>part===n || part.includes(n) || n.includes(part)) || (v && (v===n || v.includes(n) || n.includes(v)));
     };
-    const byModule=m=>all.filter(r=>r.module===m||r.collection===m);
+    let indexedRows=null, moduleIndex=new Map(), indexedJobs=[], indexedProof=[];
+    const proofModules=new Set(['proof','proofStatus','jobUploads','uploads','proofVerification','proofverification']);
+    function indexRows(){
+      if(indexedRows===all)return;
+      indexedRows=all; moduleIndex=new Map(); indexedJobs=[]; indexedProof=[];
+      for(const r of all){
+        for(const k of new Set([r.module,r.collection])){
+          if(!k)continue;
+          if(!moduleIndex.has(k))moduleIndex.set(k,[]);
+          moduleIndex.get(k).push(r);
+        }
+        if(isJobRecord(r))indexedJobs.push(r);
+        if(proofModules.has(String(r.module||'').trim())||proofModules.has(String(r.collection||'').trim()))indexedProof.push(r);
+      }
+    }
+    const byModule=m=>{indexRows();return (moduleIndex.get(m)||[]).slice()};
     function localISODate(d=new Date()){
       const x = new Date(d);
       x.setMinutes(x.getMinutes() - x.getTimezoneOffset());
@@ -524,8 +539,8 @@
         job_id:pick(r,['job_id','planningId','planning_id','planning_no','plan_no'],r.id),
         customer_name:pick(r,['customer_name','customerName','party_name','partyName','name']),
         mobile:pick(r,['mobile','contact','contact_number','party_mobile','customer_mobile']),
-        from_location:pick(r,['from_location','fromLocation','from','from_address','pickup_address']),
-        to_location:pick(r,['to_location','toLocation','to','to_address','delivery_address']),
+        from_location:azpAddress(r,['from_location','fromLocation','from','from_address','pickup_address','plan_from_location','pickupLocation','pickup_location']),
+        to_location:azpAddress(r,['to_location','toLocation','to','to_address','delivery_address','plan_to_location','deliveryLocation','delivery_location']),
         pickup_floor:normalizeFloorValue(pick(r,['pickup_floor','pickupFloor','from_floor','pickupFloorNo','pickup_floor_lift','pickupFloorLift','pickupFloorAndLift','fromFloorLift'],parseCombinedFloor(pickupCombined,'floor'))),
         pickup_lift:normalizeLiftValue(pick(r,['pickup_lift','pickupLift','from_lift','pickupLiftStatus','pickup_floor_lift','pickupFloorLift','pickupFloorAndLift','fromFloorLift'],parseCombinedFloor(pickupCombined,'lift'))),
         delivery_floor:normalizeFloorValue(pick(r,['delivery_floor','deliveryFloor','to_floor','deliveryFloorNo','delivery_floor_lift','deliveryFloorLift','deliveryFloorAndLift','toFloorLift'],parseCombinedFloor(deliveryCombined,'floor'))),
@@ -597,7 +612,15 @@
         r.staff_name, r.plan_workers, r.referrer_name, r.referred_by, r.referral_by
       ].some(x=>hasName(x,n));
     };
-    const myJobs=()=>{ if(hasFreshStartActive(currentUser)) return []; return all.filter(r=>isJobRecord(r)&&isMine(r)&&isAfterFreshStart(r)).map(normalizeJob).sort((a,b)=>String(b.work_date||b.shifting_date||b.date||'').localeCompare(String(a.work_date||a.shifting_date||a.date||''))); };
+    let jobsCacheRows=null,jobsCacheUser=null,jobsCache=[];
+    const myJobs=()=>{
+      if(hasFreshStartActive(currentUser))return [];
+      if(jobsCacheRows!==all||jobsCacheUser!==currentUser){
+        indexRows();jobsCacheRows=all;jobsCacheUser=currentUser;
+        jobsCache=indexedJobs.filter(r=>isMine(r)&&isAfterFreshStart(r)).map(normalizeJob).sort((a,b)=>String(b.work_date||b.shifting_date||b.date||'').localeCompare(String(a.work_date||a.shifting_date||a.date||'')));
+      }
+      return jobsCache;
+    };
     const myRecords=m=>{ if(hasFreshStartActive(currentUser) && m!=='attendance') return []; return byModule(m).filter(r=>isMine(r)&&(m==='attendance'||isAfterFreshStart(r))).sort((a,b)=>(b.updatedAtMs||0)-(a.updatedAtMs||0)); };
     const myReferralRecords=()=> myRecords('referral').filter(r=>lower(r.approval_status)==='approved');
     const referralAmount=()=>500;
@@ -697,8 +720,11 @@
       }
       return tabs;
     }
+    let earlyRoster=[], earlyRosterReady=false, executionReady=false, executionUnavailable=false;
+    const rosterModule=role=>role==='Driver'?'driverMaster':'workerMaster';
     function namesForRole(role){
-      const rows=(role==='Driver'?byModule('driverMaster'):byModule('workerMaster')).sort((a,b)=>staffRecordTime(b)-staffRecordTime(a));
+      const key=rosterModule(role);
+      const rows=(!executionReady&&earlyRosterReady ? earlyRoster.filter(r=>r.module===key||r.collection===key) : byModule(key)).sort((a,b)=>staffRecordTime(b)-staffRecordTime(a));
       const out=[], seen=new Set();
       rows.forEach(r=>{ const n=r.driver_name||r.worker_name||r.employee_name||r.staff_name||r.name; const mobile=String(r.mobile||r.mobile_number||r.phone||'').replace(/\D/g,''); const k=String(r.staff_key||mobile||nameKey(n)); if(!n||!k||seen.has(k)) return; seen.add(k); if(staffMasterIsActive(r)) out.push(n); });
       return out;
@@ -711,7 +737,11 @@
       const previousName=String(nameEl.value||'').trim();
       const names=role==='Admin Preview'?['Manoj Kumar Swain','Office Admin']:namesForRole(role);
       // Keep every staff name, including Bapun Rout, but never auto-select the first record.
-      nameEl.innerHTML=`<option value="">-- Select your own name --</option>`+names.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('');
+      const placeholder=names.length||executionReady||earlyRosterReady?'-- Select your own name --':executionUnavailable?'Staff names unavailable. Reconnect and reload.':'Loading staff names…';
+      const markup=`<option value="">${placeholder}</option>`+names.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('');
+      if(nameEl.dataset.options===markup)return;
+      nameEl.dataset.options=markup;
+      nameEl.innerHTML=markup;
       // Firebase snapshot refresh must preserve only the name manually selected by the user.
       const exact=names.find(n=>nameKey(n)===nameKey(previousName));
       nameEl.value=exact||'';
@@ -747,6 +777,9 @@
       const selectedName=String(nameEl?.value||'').trim();
       const pass=String(passEl?.value||'');
       if(!selectedName){ const msg='Please select your own name.'; toast(msg,true); alert(msg); return; }
+      if(role!=='Admin Preview'&&!executionReady&&!staffPasswordRecord(role,selectedName)){
+        toast(executionUnavailable?'Staff login data is unavailable. Reconnect and try again.':'Staff login data is still loading. Please try again in a moment.',true);return;
+      }
       const chk=validateStaffPassword(role,selectedName,pass);
       if(!chk.ok){toast(chk.msg,true); alert(chk.msg); return;}
       // Use only the name that was visibly selected at the moment Login was pressed.
@@ -773,8 +806,34 @@
       return true;
     }
     window.logout=async()=>{localStorage.removeItem('azp_staff_login');try{await firebaseSignOut(prodAuth)}catch(_){}location.reload();};
-    window.switchTab=t=>{if(currentTab==='vehicle'&&t!=='vehicle'){const cabinet=document.getElementById('vehicle-document-cabinet')?.__vehicleDocs;if(cabinet&&!cabinet.canLeave())return;cabinet?.destroy();}currentTab=t;buildNav();render();};
-    function buildNav(){ const nav=document.getElementById('desktopNav'),bot=document.getElementById('bottomNav'); let list=allowedTabs(); nav.innerHTML=list.map(([k,l,ic])=>`<button onclick="switchTab('${k}')" class="navbtn ${currentTab===k?'active':'bg-white text-slate-700'} border border-slate-200 rounded-2xl px-3 py-3 font-black text-xs flex flex-col items-center gap-1"><i data-lucide="${ic}" style="width:17px;height:17px"></i>${l}</button>`).join(''); bot.innerHTML=list.map(([k,l])=>`<button onclick="switchTab('${k}')" class="${currentTab===k?'bg-slate-900 text-white':'bg-slate-100 text-slate-700'}">${l.split('/')[0]}</button>`).join(''); setTimeout(()=>lucide.createIcons(),20); }
+    let navRole=null;
+    window.switchTab=t=>{
+      if(t===currentTab||!allowedTabs().some(([key])=>key===t))return;
+      if(currentTab==='vehicle'&&t!=='vehicle'){const cabinet=document.getElementById('vehicle-document-cabinet')?.__vehicleDocs;if(cabinet&&!cabinet.canLeave())return;cabinet?.destroy();}
+      currentTab=t;buildNav();render(false);
+    };
+    function buildNav(){
+      const nav=document.getElementById('desktopNav'),bot=document.getElementById('bottomNav');
+      if(navRole!==currentUser?.role){
+        navRole=currentUser?.role;
+        const list=allowedTabs();
+        nav.innerHTML=list.map(([k,l,ic])=>`<button data-tab="${k}" onclick="switchTab('${k}')" class="navbtn bg-white text-slate-700 border border-slate-200 rounded-2xl px-3 py-3 font-black text-xs flex flex-col items-center gap-1"><i data-lucide="${ic}" style="width:17px;height:17px"></i>${l}</button>`).join('');
+        bot.innerHTML=list.map(([k,l])=>`<button data-tab="${k}" onclick="switchTab('${k}')" class="bg-slate-100 text-slate-700">${l.split('/')[0]}</button>`).join('');
+        setTimeout(()=>window.lucide?.createIcons(),20);
+      }
+      for(const node of nav.querySelectorAll('[data-tab]')){
+        const active=node.dataset.tab===currentTab;
+        node.classList.toggle('active',active);node.classList.toggle('bg-white',!active);node.classList.toggle('text-slate-700',!active);
+        node.setAttribute('aria-pressed',String(active));
+      }
+      for(const node of bot.querySelectorAll('[data-tab]')){
+        const active=node.dataset.tab===currentTab;
+        node.classList.toggle('bg-slate-900',active);node.classList.toggle('text-white',active);
+        node.classList.toggle('bg-slate-100',!active);node.classList.toggle('text-slate-700',!active);
+        node.setAttribute('aria-pressed',String(active));
+      }
+    }
+
 
     function notificationRecordsForUser(user=currentUser){
       if(!user) return [];
@@ -811,7 +870,7 @@
       bottom.innerHTML = bottomRows.length ? `<div class="azp-notification-scroll ${bottomTone}"><div class="marq">${bottomRows.map(r=>`📢 ${esc(r.title||'Notice')}: ${esc(r.message||r.remarks||'')}`).join(' &nbsp;&nbsp; | &nbsp;&nbsp; ')}</div></div>` : '';
     }
 
-    function render(){ if(!currentUser)return; if(currentUser.role!=='Admin Preview' && isSuspendedUser(currentUser)){ showSuspendedScreen(currentUser); return; } document.getElementById('staffTitle').textContent=`${currentUser.name} — ${currentUser.role}`; document.getElementById('accessNote').textContent=currentUser.role==='Admin Preview'?'Admin preview can see all staff branch records.':'This device shows only assigned/related records for this staff.'; const jobs=myJobs(), pays=myRecords('payroll'), bl=latestLevelRecord(currentUser); const d=staffMoneySettings(); const sum=staffAttendanceSummary(); const salaryMonthCap=Math.min(30, Number(sum.presentDays||0)); const staffPayable=(salaryMonthCap>=30 && d.salary) ? d.salary : (d.salaryDay||0)*salaryMonthCap;
+    function render(updateHeader=true){ if(!currentUser)return; if(currentUser.role!=='Admin Preview' && isSuspendedUser(currentUser)){ showSuspendedScreen(currentUser); return; } if(updateHeader){ document.getElementById('staffTitle').textContent=`${currentUser.name} — ${currentUser.role}`; document.getElementById('accessNote').textContent=currentUser.role==='Admin Preview'?'Admin preview can see all staff branch records.':'This device shows only assigned/related records for this staff.'; const jobs=myJobs(),bl=latestLevelRecord(currentUser),sum=staffAttendanceSummary();
       // Home Pending ₹ = customer/job pending amount only. Salary amount is shown only in Salary section.
       const jobPendingTotal=totalMyJobPendingAmount();
       document.getElementById('statPresentLabel').textContent='Present · '+today().slice(0,7);
@@ -825,7 +884,7 @@
         scoreText=autoScore+'%';
       }
       document.getElementById('statScore').textContent=freshStart?'0%':scoreText;
-    } renderNotifications(); ({dashboard, notification, jobs:renderJobs, attendance, fooding, extra, uniform, bill, salary, bonus, level, vehicle, fabric:fabricSheet, inspection:dailyInspection, tracking, fuel, repairing, feedback, rules, tasks:renderTasks}[currentTab]||dashboard)(); renderFixedAttendancePanel(); }
+    } renderNotifications(); } ({dashboard, notification, jobs:renderJobs, attendance, fooding, extra, uniform, bill, salary, bonus, level, vehicle, fabric:fabricSheet, inspection:dailyInspection, tracking, fuel, repairing, feedback, rules, tasks:renderTasks}[currentTab]||dashboard)(); renderFixedAttendancePanel(); }
     const empty=txt=>`<div class="card p-6 text-center text-slate-500 font-bold">${txt}</div>`;
     function miniBox(label,value){ return `<div class="bg-slate-50 rounded-2xl p-3"><b>${label}</b><br>${esc(value||'-')}</div>`; }
     function moneyBox(label,value){ return `<div class="bg-slate-50 rounded-2xl p-3"><b>${label}</b><br>${money(value)}</div>`; }
@@ -895,12 +954,12 @@
         <div class="rounded-2xl border border-emerald-200 bg-emerald-50 p-3">
           <p class="text-xs font-black uppercase text-emerald-700">Pickup Address</p>
           <p class="mt-1 text-sm font-bold text-slate-800 whitespace-pre-wrap">${esc(j.from_location||'-')}</p>
-          <button type="button" class="btn bg-emerald-600 text-white w-full mt-3" onclick="azpNavigateToJobLocation('${encodeURIComponent(String(j.id||j.job_id||'')).replace(/'/g,'%27')}','pickup')">🟢 Navigate to Pickup</button>
+          ${azpNavigationControl(j,'pickup','emerald','🟢 Navigate to Pickup')}
         </div>
         <div class="rounded-2xl border border-blue-200 bg-blue-50 p-3">
           <p class="text-xs font-black uppercase text-blue-700">Delivery Address</p>
           <p class="mt-1 text-sm font-bold text-slate-800 whitespace-pre-wrap">${esc(j.to_location||'-')}</p>
-          <button type="button" class="btn bg-blue-600 text-white w-full mt-3" onclick="azpNavigateToJobLocation('${encodeURIComponent(String(j.id||j.job_id||'')).replace(/'/g,'%27')}','delivery')">🔵 Navigate to Delivery</button>
+          ${azpNavigationControl(j,'delivery','blue','🔵 Navigate to Delivery')}
           ${azpDriverEtaHtml(j)}
         </div>
       </div>
@@ -966,10 +1025,15 @@
       if(['pending','waiting','hold','review'].some(t=>x.includes(t))) return 'Pending';
       return raw.charAt(0).toUpperCase()+raw.slice(1);
     }
+    let proofCacheRows=null,proofCacheUser=null,proofByJob=new WeakMap();
+    function jobProofRecords(job){
+      if(proofCacheRows!==all||proofCacheUser!==currentUser){proofCacheRows=all;proofCacheUser=currentUser;proofByJob=new WeakMap();}
+      if(!proofByJob.has(job)){indexRows();proofByJob.set(job,indexedProof.filter(r=>sameJobProofRecord(r,job)));}
+      return proofByJob.get(job);
+    }
     function proofValue(job,k){
       const values=proofKeys(k).map(x=>job[x]).filter(v=>v!==undefined&&v!==null&&String(v).trim()!=='' && String(v).trim()!=='Select...');
-      const proofModules=['proof','proofStatus','jobUploads','uploads','proofVerification','proofverification'];
-      const related=all.filter(r=>proofModules.includes(String(r.module||'').trim())||proofModules.includes(String(r.collection||'').trim())).filter(r=>sameJobProofRecord(r,job));
+      const related=jobProofRecords(job);
       related.forEach(r=>proofKeys(k).forEach(x=>{if(r[x]!==undefined&&r[x]!==null&&String(r[x]).trim()!=='' && String(r[x]).trim()!=='Select...') values.push(r[x]);}));
       // Execution software is master. Driver app displays the latest saved Execution status exactly as Pending / Approved / Rejected.
       return normalizeProofStatus(values[values.length-1]||'Pending');
@@ -1184,12 +1248,46 @@
       document.getElementById('content').innerHTML=`<div class="card p-5"><h3 class="font-black text-xl mb-3">Company Notifications</h3><p class="text-sm text-slate-500 font-bold mb-3">Execution software ru patha jaithiba notice guda ekhane dekhajiba.</p>${rows.length?rows.map(r=>`<div class="rounded-2xl border p-4 mb-3 ${String(r.notice_type||'').toLowerCase().includes('warning')?'bg-red-50 border-red-200':'bg-emerald-50 border-emerald-200'}"><p class="font-black text-lg">${esc(r.title||'Company Notification')}</p><p class="font-bold text-slate-700 mt-1 whitespace-pre-wrap">${esc(r.message||r.remarks||'')}</p><p class="text-xs font-black text-slate-500 mt-2">${esc(r.date||'')}</p></div>`).join(''):empty('No notification yet.')}</div>`;
     }
 
-    function renderJobs(){ const jobs=myJobs(); document.getElementById('content').innerHTML=`${whatsappInstruction()}<div class="space-y-4">${jobs.length?jobs.map(jobCard).join(''):empty('No planning/job record assigned to you yet.')}</div>`; }
+    const JOBS_PAGE_SIZE=8;
+    let visibleJobCount=JOBS_PAGE_SIZE, visibleJobOwner=null;
+    function jobListStatus(){
+      if(executionReady&&planningReady)return 'No planning/job record assigned to you yet.';
+      if(executionUnavailable||planningUnavailable)return 'Some planning records are unavailable. Reconnect and try again.';
+      return 'Loading your planning records…';
+    }
+    function renderJobs(){
+      if(visibleJobOwner!==currentUser){visibleJobOwner=currentUser;visibleJobCount=JOBS_PAGE_SIZE;}
+      const jobs=myJobs();
+      document.getElementById('content').innerHTML=`${whatsappInstruction()}<div id="azpPlanningJobs" class="space-y-4" aria-busy="${!executionReady&&!executionUnavailable||!planningReady&&!planningUnavailable}">${jobs.length?jobs.slice(0,visibleJobCount).map(jobCard).join(''):empty(jobListStatus())}</div><button id="azpMorePlanningJobs" type="button" onclick="azpShowMorePlanningJobs()" class="btn bg-blue-700 text-white mt-4 ${jobs.length>visibleJobCount?'':'hidden'}">Show more records</button>`;
+    }
+    window.azpShowMorePlanningJobs=()=>{
+      const list=document.getElementById('azpPlanningJobs'), button=document.getElementById('azpMorePlanningJobs');
+      if(!currentUser||currentTab!=='jobs'||!list||!button)return;
+      const jobs=myJobs(),next=visibleJobCount+JOBS_PAGE_SIZE;
+      list.insertAdjacentHTML('beforeend',jobs.slice(visibleJobCount,next).map(jobCard).join(''));
+      visibleJobCount=next;button.classList.toggle('hidden',jobs.length<=next);
+    };
     window.updateJob=async(id,st)=>{await setDoc(doc(db,MAIN,id),{status:st,updatedBy:currentUser.name,updatedAt:serverTimestamp()},{merge:true});toast('Job status updated: '+st)};
 
     function findJobById(id){ return all.find(r=>String(r.id)===String(id)) || all.find(r=>String(r.job_id||r.planning_no||'')===String(id)); }
     // Phase 1 navigation only. This reads the existing Planning Sheet record and
     // opens Google Maps; it does not write to Firebase or touch GPS/tracking data.
+    function azpAddress(row,keys){
+      for(const key of keys){
+        const raw=row?.[key];
+        const value=typeof raw==='string'?raw:raw?.formatted_address||raw?.formattedAddress||raw?.address||raw?.label;
+        if(typeof value==='string'&&value.trim()&&!['-','n/a','select...'].includes(value.trim().toLowerCase()))return value.trim();
+      }
+      return '';
+    }
+    function azpNavigationControl(job,point,color,label){
+      const url=azpGoogleNavigationUrl(job,point);
+      const cls=`btn bg-${color}-600 text-white w-full mt-3`;
+      const pointLabel=point==='pickup'?'Pickup':'Delivery';
+      return url?`<a class="${cls}" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${label}</a>`:
+        `<button type="button" class="${cls}" onclick="azpMissingJobLocation('${pointLabel}')">${label}</button>`;
+    }
+    window.azpMissingJobLocation=label=>toast(`${label} location is not available in this Planning Sheet.`,true);
     function azpNavigationNumber(value,min,max){
       if(value===undefined||value===null||String(value).trim()==='') return null;
       const n=Number(value);
@@ -1198,8 +1296,8 @@
     function azpNavigationCoordinates(j,point){
       const pickup=point==='pickup';
       const objects=(pickup
-        ? [j.pickup_coordinates,j.pickupCoordinates,j.from_coordinates,j.fromCoordinates,j.pickup_location,j.from_location_geo,j.fromLocationGeo]
-        : [j.delivery_coordinates,j.deliveryCoordinates,j.to_coordinates,j.toCoordinates,j.delivery_location,j.to_location_geo,j.toLocationGeo]
+        ? [j.pickup_coordinates,j.pickupCoordinates,j.from_coordinates,j.fromCoordinates,j.pickup_location,j.pickupLocation,j.from_location_geo,j.fromLocationGeo,j.fromLocation,j.plan_from_location,j.pickup_address]
+        : [j.delivery_coordinates,j.deliveryCoordinates,j.to_coordinates,j.toCoordinates,j.delivery_location,j.deliveryLocation,j.to_location_geo,j.toLocationGeo,j.toLocation,j.plan_to_location,j.delivery_address]
       ).filter(v=>v&&typeof v==='object');
       const flatLat=pickup
         ? pick(j,['pickup_latitude','pickupLatitude','pickup_lat','pickupLat','from_latitude','fromLatitude','from_lat','fromLat'])
@@ -1207,7 +1305,7 @@
       const flatLng=pickup
         ? pick(j,['pickup_longitude','pickupLongitude','pickup_lng','pickupLng','pickup_lon','pickupLon','from_longitude','fromLongitude','from_lng','fromLng','from_lon','fromLon'])
         : pick(j,['delivery_longitude','deliveryLongitude','delivery_lng','deliveryLng','delivery_lon','deliveryLon','to_longitude','toLongitude','to_lng','toLng','to_lon','toLon']);
-      const candidates=[{latitude:flatLat,longitude:flatLng},...objects];
+      const candidates=[{latitude:flatLat,longitude:flatLng},...objects.flatMap(x=>[x,x.coordinates,x.geoPoint,x.latLng].filter(Boolean))];
       for(const c of candidates){
         const lat=azpNavigationNumber(c.latitude??c.lat,-90,90);
         const lng=azpNavigationNumber(c.longitude??c.lng??c.lon,-180,180);
@@ -1218,8 +1316,24 @@
     function azpGoogleNavigationUrl(j,point){
       const coords=azpNavigationCoordinates(j,point);
       const address=String(point==='pickup' ? j.from_location||'' : j.to_location||'').trim();
-      const destination=coords ? `${coords.lat},${coords.lng}` : address;
-      if(!destination) return '';
+      if(!coords){
+        const linked=point==='pickup'
+          ? azpAddress(j,['pickup_map_url','pickup_map_link','from_map_url','from_map_link','pickupMapUrl','fromMapLink'])
+          : azpAddress(j,['delivery_map_url','delivery_map_link','to_map_url','to_map_link','deliveryMapUrl','toMapLink']);
+        for(const candidate of [linked,address]){
+          if(!/^https:\/\//i.test(candidate))continue;
+          try{
+            const u=new URL(candidate);
+            if(!u.username&&!u.password&&!u.port&&(
+              (['www.google.com','google.com'].includes(u.hostname)&&/^\/maps(?:\/|$)/.test(u.pathname))||
+              (u.hostname==='maps.google.com'&&/^\/(?:maps(?:\/.*)?|)$/.test(u.pathname))||
+              u.hostname==='maps.app.goo.gl'||(u.hostname==='goo.gl'&&u.pathname.startsWith('/maps/'))
+            ))return u.href;
+          }catch(_){}
+        }
+      }
+      const destination=coords ? `${coords.lat},${coords.lng}` : (/^[a-z][a-z\d+.-]*:\/\//i.test(address)?'':address);
+      if(!destination)return '';
       return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}&travelmode=driving&dir_action=navigate`;
     }
     window.azpNavigateToJobLocation=(encodedId,point)=>{
@@ -2573,16 +2687,90 @@
       all.filter(r=>r.module==='fuelReset'||r.collection==='fuelReset'||r.reset_type==='Fuel Dashboard Reset').sort((a,b)=>(b.createdAtMs||b.updatedAtMs||0)-(a.createdAtMs||a.updatedAtMs||0)).forEach(clearLocalFuelDataFromCompany);
     }
 
-    async function boot(){
-      window.refreshNames(); const saved=azpSavedPortalUser();
-      const fromSnap=snap=>snap.docs.map(d=>{const v=d.data();return{id:d.id,...v,updatedAtMs:v.updatedAt?.toMillis?.()||0,createdAtMs:v.createdAt?.toMillis?.()||0}});
-      const refresh=()=>{rebuildFirebaseRows();status('Firebase Connected',true);try{localStorage.setItem(AZP_STAFF_CACHE_KEY,JSON.stringify({executionRows:executionRows.slice(0,2500).map(r=>{const x={...r};delete x.updatedAt;delete x.createdAt;return x;}),planningRows:planningRows.slice(0,1000).map(r=>{const x={...r};delete x.updatedAt;delete x.createdAt;return x;})}));}catch(_cacheWriteErr){}window.refreshNames();if(saved&&!currentUser){const master=staffMasterRecord(saved);if(master&&staffMasterIsActive(master)){currentUser=saved;document.getElementById('loginPanel').classList.add('hidden');document.getElementById('appPanel').classList.remove('hidden');buildNav();if(saved.role==='Driver'&&prodAuth.currentUser)azpSubscribeProductionGps();}else{localStorage.removeItem('azp_staff_login');}}syncCurrentUserFromMaster();render();applyFuelResetCommands();};
-      if(executionRows.length||planningRows.length){rebuildFirebaseRows();refresh();status('Firebase Connected • Cached Data Ready',true);}
+    let planningReady=false, planningUnavailable=false;
+    function boot(){
+      const saved=azpSavedPortalUser();
+      const fromDoc=d=>{const v=d.data();return{id:d.id,...v,updatedAtMs:v.updatedAt?.toMillis?.()||v.updatedAtMs||0,createdAtMs:v.createdAt?.toMillis?.()||v.createdAtMs||0}};
+      function updateRows(snap,current){
+        const rows=current.slice();
+        for(const change of snap.docChanges()){
+          if(change.oldIndex>=0)rows.splice(change.oldIndex,1);
+          if(change.newIndex>=0)rows.splice(change.newIndex,0,fromDoc(change.doc));
+        }
+        return rows;
+      }
+      let executionSnapshotRows=null,planningSnapshotRows=null,refreshQueued=false,cacheTimer=0;
+      function saveCache(){
+        clearTimeout(cacheTimer);
+        // Keep the existing offline format and limits, but do not serialize it in the touch/render path.
+        cacheTimer=setTimeout(()=>{
+          try{localStorage.setItem(AZP_STAFF_CACHE_KEY,JSON.stringify({
+            executionRows:executionRows.slice(0,2500).map(r=>{const {createdAt,updatedAt,...x}=r;return x;}),
+            planningRows:planningRows.slice(0,1000).map(r=>{const {createdAt,updatedAt,...x}=r;return x;})
+          }));}catch(_){}
+        },750);
+      }
+      function refresh(){
+        rebuildFirebaseRows();
+        if(executionReady)status('Firebase Connected',true);
+        else if(executionUnavailable)status('Rules Issue',false);
+        else if(executionRows.length||planningRows.length)status('Firebase Connected • Cached Data Ready',true);
+        if(!currentUser)window.refreshNames();
+        if(saved&&!currentUser){
+          const master=staffMasterRecord(saved);
+          if(master&&staffMasterIsActive(master)){
+            currentUser=saved;document.getElementById('loginPanel').classList.add('hidden');
+            document.getElementById('appPanel').classList.remove('hidden');buildNav();
+            if(saved.role==='Driver'&&prodAuth.currentUser)azpSubscribeProductionGps();
+          }else if(executionReady){localStorage.removeItem('azp_staff_login');}
+        }
+        syncCurrentUserFromMaster();render();applyFuelResetCommands();
+      }
+      function queueRefresh(){
+        if(refreshQueued)return;
+        refreshQueued=true;requestAnimationFrame(()=>{refreshQueued=false;refresh();});
+      }
+      if(executionRows.length||planningRows.length)refresh();
+      else window.refreshNames();
       try{
-        const stopExecution=onSnapshot(query(collection(db,MAIN)),snap=>{executionRows=fromSnap(snap);refresh();},err=>{console.error('Execution records sync failed',err);status('Rules Issue',false);toast('Execution Firebase rules issue. Check rules.',true)});
-        const stopPlanning=onSnapshot(query(collection(db,'planningSheets')),snap=>{planningRows=fromSnap(snap).filter(r=>r.id!=='_setup');refresh();},err=>{console.error('Direct planning sheet sync failed',err);planningRows=[];refresh();});
+        const records=collection(db,MAIN);
+        // Legacy records use either field. These small optional queries can populate name selection
+        // without waiting for the full execution dataset. They never authorize a login.
+        const roleValues=['driverMaster','workerMaster'];
+        if(!byModule('driverMaster').length||!byModule('workerMaster').length){
+          Promise.allSettled(['module','collection'].map(field=>getDocs(query(records,where(field,'in',roleValues))))).then(results=>{
+            if(executionReady)return;
+            const byId=new Map();
+            for(const result of results)if(result.status==='fulfilled')for(const d of result.value.docs)byId.set(d.id,fromDoc(d));
+            if(byId.size){earlyRoster=Array.from(byId.values());earlyRosterReady=true;if(!currentUser)window.refreshNames();}
+          }).catch(()=>{});
+        }
+        // Independent listeners: Planning changes do not wait for an Execution snapshot.
+        const stopPlanning=onSnapshot(query(collection(db,'planningSheets')),{includeMetadataChanges:true},snap=>{
+          const first=planningSnapshotRows===null;
+          if(first&&snap.metadata?.fromCache)return;
+          if(!first&&!snap.docChanges().length)return;
+          planningSnapshotRows=first?snap.docs.map(fromDoc):updateRows(snap,planningSnapshotRows);
+          planningRows=planningSnapshotRows.filter(r=>r.id!=='_setup');
+          planningReady=true;planningUnavailable=false;queueRefresh();
+          if(executionReady)saveCache();
+        },err=>{
+          console.error('Direct planning sheet sync failed',err);
+          planningUnavailable=true;queueRefresh();
+        });
+        const stopExecution=onSnapshot(query(records),{includeMetadataChanges:true},snap=>{
+          const first=executionSnapshotRows===null;
+          if(first&&snap.metadata?.fromCache)return;
+          if(!first&&!snap.docChanges().length)return;
+          executionSnapshotRows=first?snap.docs.map(fromDoc):updateRows(snap,executionSnapshotRows);
+          executionRows=executionSnapshotRows;executionReady=true;executionUnavailable=false;
+          queueRefresh();saveCache();
+        },err=>{
+          console.error('Execution records sync failed',err);executionUnavailable=true;queueRefresh();
+          toast('Execution records are unavailable. Reconnect and try again.',true);
+        });
         unsub=()=>{try{stopExecution();}catch(e){}try{stopPlanning();}catch(e){}};
-      }catch(e){console.error(e);status('Connection Failed',false)}
+      }catch(e){console.error(e);status('Connection Failed',false);}
     }
     boot(); window.today=today;
   </script>
