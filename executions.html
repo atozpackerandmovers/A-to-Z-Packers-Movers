@@ -420,7 +420,7 @@
       taskManagement:{label:'Task Management',subtitle:'WhatsApp First + Firebase task control for Driver, Worker, Indoor and Outdoor staff',icon:'list-checks',collection:'taskManagement', fields:[['task_title','Task Title *','textarea'],['assign_role','Assign Role','select',['Indoor','Outdoor','Driver','Worker','Office','Team Leader','Other']],['assigned_staff','Assign To Staff *','masterSelect','taskStaffMaster'],['staff_mobile','Staff WhatsApp Number','tel'],['due_date','Due Date','date'],['due_time','Due Time','time'],['task_type','Task Type','select',['Small Task','Big Task']],['priority','Priority','select',['Normal','Urgent','Very Urgent']],['status','Status','select',['Pending','In Progress','Completed','Waiting Admin Approval','Approved','Rejected']],['whatsapp_status','WhatsApp Status','select',['Ready To Send','Sent','Not Sent']],['created_by','Created By','text'],['comments','Comment / Notes','textarea']]},
       advanceRequest:{label:'Advance Requests',subtitle:'Approve advances to apply them to salary automatically. Do not enter the same approved request again as a manual payment.',icon:'wallet',collection:'advanceRequest',fields:[['employee_name','Staff Name','masterSelect','attendanceStaffMaster'],['role','Role','select',['Driver','Worker']],['amount','Requested Amount (₹)','number'],['date','Required Date','date'],['reason','Purpose / Reason','textarea'],['approval_status','Office Decision','select',['Pending','Approved','Rejected','Need Discussion']],['company_remark','Office Remark','textarea']]},
       salarySettings:{label:'Salary/Fooding Settings',subtitle:'Simple salary setup: staff, role, monthly salary and optional fooding rate',icon:'settings-2',collection:'salarySettings', fields:[['employee_name','Staff Name','masterSelect','attendanceStaffMaster'],['role','Role','select',['Driver','Worker','Indoor Staff']],['vehicle_type','Vehicle Type','select',['Pickup','Mini','407','10 ft','14 ft','17 ft','18 ft','Container','Big Vehicle','All']],['salary_amount','Monthly Salary (₹)','number'],['fooding_amount','Fooding Rate / Day (₹)','number'],['remarks','Remarks','textarea']]},
-      staffSalaryMaster:{label:'Staff Salary Master',subtitle:'Set salary once; calculation starts from the connected Staff Master joining date',icon:'user-cog',collection:'staffSalaryMaster', fields:[['employee_name','Staff Name','masterSelect','attendanceStaffMaster'],['role','Role','select',['Driver','Worker','Indoor Staff']],['vehicle_type','Vehicle Type','select',['Pickup','Mini','407','10 ft','14 ft','17 ft','18 ft','Container','Big Vehicle','All']],['monthly_salary','Monthly Salary (₹)','number'],['per_day_salary','Per Day Salary Auto (₹)','number'],['fooding_rate','Fooding Rate / Day (₹)','number'],['status','Status','select',['Active','Inactive']],['remarks','Remarks','textarea']]},
+      staffSalaryMaster:{label:'Staff Salary Master',subtitle:'Set a monthly salary and an effective date for revisions. Earlier dates keep their prior rate.',icon:'user-cog',collection:'staffSalaryMaster', fields:[['employee_name','Staff Name','masterSelect','attendanceStaffMaster'],['role','Role','select',['Driver','Worker','Indoor Staff']],['vehicle_type','Vehicle Type','select',['Pickup','Mini','407','10 ft','14 ft','17 ft','18 ft','Container','Big Vehicle','All']],['monthly_salary','Monthly Salary (₹)','number'],['salary_effective_date','Salary Rate Effective From','date'],['per_day_salary','Per Day Salary Auto (₹)','number'],['fooding_rate','Fooding Rate / Day (₹)','number'],['status','Status','select',['Active','Inactive']],['remarks','Remarks','textarea']]},
       referralManagement:{label:'Referral Management',subtitle:'Approve ₹500 driver/worker referral bonus after 30 days completion',icon:'trophy',collection:'referral', fields:[['referrer_name','Referrer Name','masterSelect','employeeMaster'],['role','Referrer Role','select',['Driver','Worker','Office','Vendor']],['new_staff_name','New Staff Name','text'],['new_staff_role','New Staff Role','select',['Driver','Worker']],['new_staff_mobile','New Staff Mobile','tel'],['join_date','Join Date','date'],['days_completed','30 Days Completed?','select',['No','Yes']],['bonus_amount','Bonus Amount (₹)','number'],['approval_status','Approval Status','select',['Pending','Approved','Rejected']],['payment_status','Payment Status','select',['Pending','Paid']],['paid_amount','Paid Amount (₹)','number'],['paid_date','Paid Date','date'],['company_remark','Company Remark','textarea']]},
       salaryFinalApproval:{label:'Salary Final Approval',subtitle:'Fixed monthly salary by actual cycle days • Unpaid balance carries forward until payment',icon:'badge-check',collection:'salaryFinalApproval', fields:[['employee_name','Staff Name','masterSelect','attendanceStaffMaster'],['role','Role','select',['Driver','Worker','Indoor Staff']],['month','Salary Reminder Month','month'],['salary_due_date','Salary Due Date (Reminder Only)','date'],['extra_bonus','Extra Bonus / Adjustment (₹)','number'],['approval_status','Company Approval','select',['Pending','Approved','Rejected']],['payment_status','Payment Status','select',['Pending','Paid']],['paid_amount','Other Payments / Manual Advance — cumulative ₹ (excludes approved requests)','number'],['paid_date','Paid Date','date'],['company_remark','Company Remark','textarea']]},
       foodingCycle:{label:'Fooding 4-Day Cycle',subtitle:'Driver/worker 4-day fooding payment due, paid status and company remarks',icon:'calendar-clock',collection:'foodingCycle', fields:[['staff_name','Driver / Worker Name','masterSelect','driverWorkerMaster'],['role','Role','select',['Driver','Worker']],['daily_rate','Daily Fooding Rate (₹)','number'],['cycle_start_date','Cycle Start Date','date'],['cycle_end_date','Cycle End Date','date'],['total_days','Total Days','number'],['due_amount','Due Amount (₹)','number'],['payment_status','Payment Status','select',['Pending','Paid']],['paid_amount','Paid Amount (₹)','number'],['paid_date','Paid Date','date'],['next_due_date','Next Due Date','date'],['company_remark','Company Remark','textarea']]},
@@ -606,6 +606,44 @@
     function azpMasterRole(r){const mod=azpMasterModule(r);return mod==='driverMaster'?'Driver':(mod==='workerMaster'?'Worker':(mod==='indoorStaffMaster'?'Indoor Staff':''))}
     function azpMasterName(r){return String(r?.indoor_staff_name||r?.driver_name||r?.worker_name||r?.employee_name||r?.staff_name||r?.name||'').trim()}
     function azpStaffMasterRows(){return allData.filter(r=>Boolean(azpMasterModule(r)))}
+    function azpSalaryRateDate(value){
+      const iso=String(value||'').trim();
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(iso))return '';
+      const date=new Date(iso+'T00:00:00Z');
+      return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===iso?iso:'';
+    }
+    function azpSalaryRateHistory(record){
+      return (Array.isArray(record?.salary_rate_history)?record.salary_rate_history:[])
+        .filter(r=>azpSalaryRateDate(r?.effective_date)&&Number.isFinite(Number(r.monthly_salary))&&Number(r.monthly_salary)>0)
+        .map(r=>({effective_date:r.effective_date,monthly_salary:Number(r.monthly_salary)}))
+        .sort((a,b)=>a.effective_date.localeCompare(b.effective_date));
+    }
+    function azpSalaryRateOn(record,date){
+      const history=azpSalaryRateHistory(record);
+      const legacy=Number(record?.monthly_salary||record?.salary_amount||0);
+      if(!history.length)return legacy;
+      const applicable=history.filter(r=>r.effective_date<=date).at(-1);
+      return applicable?.monthly_salary??Number(record.salary_rate_base||legacy);
+    }
+    function azpNextSalaryRates(previous,amount,date,join){
+      const rate=Number(amount), supplied=String(date||'').trim(), effective=azpSalaryRateDate(supplied);
+      if(!Number.isFinite(rate)||rate<=0)return {error:'Enter a positive monthly salary.'};
+      if(supplied&&!effective)return {error:'Enter a valid salary effective date.'};
+      if(effective&&effective<join)return {error:'Salary effective date cannot precede the joining date.'};
+      const history=azpSalaryRateHistory(previous), latest=history.at(-1);
+      const old=Number(previous?.monthly_salary||previous?.salary_amount||0);
+      if(!old){
+        if(effective&&effective!==join)return {error:'Save the joining salary first, then add a dated rate revision.'};
+        return {salary_effective_date:effective,salary_rate_base:rate,salary_rate_history:[]};
+      }
+      if(rate===old){
+        const original=latest?.effective_date||azpSalaryRateDate(previous.salary_effective_date);
+        if(effective!==original)return {error:'To preserve salary history, dates can only be added with a new rate.'};
+        return {salary_effective_date:original,salary_rate_base:Number(previous.salary_rate_base||old),salary_rate_history:history};
+      }
+      if(!effective||(latest&&effective<=latest.effective_date))return {error:'Choose a new effective date after the last saved salary revision.'};
+      return {salary_effective_date:effective,salary_rate_base:Number(previous.salary_rate_base||old),salary_rate_history:[...history,{effective_date:effective,monthly_salary:rate}]};
+    }
     function getStaffSalarySetting(name, role, vehicleType){
       const n=normName(name), v=normName(vehicleType);
       const identity=getStaffMasterRecord(name,role)||getStaffMasterRecord(name),identityId=String(identity?.id||'');
@@ -615,14 +653,21 @@
       const masters=allData.filter(x=>(x.module==='staffSalaryMaster'||x.collection==='staffSalaryMaster') && normName(x.status||'Active')!=='inactive').sort(newestFirst);
       const settings=allData.filter(x=>x.module==='salarySettings'||x.collection==='salarySettings').sort(newestFirst);
       const exact=masters.find(x=>identityId&&String(x.master_id||x.masterId||'')===identityId) || masters.find(x=>normName(x.employee_name)===n && (!r || normName(x.role)===r)) || masters.find(x=>normName(x.employee_name)===n);
-      if(exact) return {
-        monthly_salary:+exact.monthly_salary||+exact.salary_amount||0,
-        per_day_salary:+exact.per_day_salary||Math.round((+exact.monthly_salary||+exact.salary_amount||0)/30),
-        absent_deduction_per_day:+exact.absent_deduction_per_day||+exact.per_day_deduction||+exact.per_day_salary||Math.round((+exact.monthly_salary||+exact.salary_amount||0)/30),
+      if(exact){
+        const hasHistory=azpSalaryRateHistory(exact).length>0;
+        const rateAt=date=>azpSalaryRateOn(exact,date);
+        const current=rateAt(azpSalaryIndiaToday());
+        const perDay=hasHistory?Math.round(current/30):(+exact.per_day_salary||Math.round(current/30));
+        return {
+        monthly_salary:current,
+        salary_rate_at:hasHistory?rateAt:undefined,
+        per_day_salary:perDay,
+        absent_deduction_per_day:hasHistory?perDay:(+exact.absent_deduction_per_day||+exact.per_day_deduction||perDay),
         fooding_rate:+exact.fooding_rate||+exact.fooding_amount||0,
         role:exact.role||inferredRole,
         vehicle_type:exact.vehicle_type||vehicleType
-      };
+        };
+      }
       const byName=settings.find(x=>identityId&&String(x.master_id||x.masterId||'')===identityId) || settings.find(x=>normName(x.employee_name)===n && (!r || normName(x.role)===r)) || settings.find(x=>normName(x.employee_name)===n);
       const byRole=settings.find(x=>normName(x.role)===r && (normName(x.vehicle_type)===v || normName(x.vehicle_type)==='all')) || settings.find(x=>normName(x.role)===r);
       const picked=byName||byRole||{};
@@ -841,7 +886,8 @@
       const today=azpSalaryIndiaToday(),join=typeof azpAttJoinDate==='function'?azpAttJoinDate(staff):parseDateForCalc(staff?.joining_date),end=parseDateForCalc(endDate)||today,start=parseDateForCalc(startDate)||join;
       const name=staff?.name||staff?.employee_name||'',role=staff?.role||'',masterId=String(staff?.master_id||staff?.id||''),masterModule=staff?.master_module||'',designation=staff?.designation||'',department=staff?.department||'';
       const setting=getStaffSalarySetting(name,role,staff?.assigned_vehicle||staff?.vehicle_type||staff?.department||'');
-      const monthly=Number(setting.monthly_salary||0),currentCycle=azpSalaryJoiningCycle(staff,end),cycleDays=currentCycle.start?azpSalaryDayCount(currentCycle.start,currentCycle.end):30,perDay=monthly/cycleDays,deductRate=perDay;
+      const rateAt=date=>Number(setting.salary_rate_at?.(date)??setting.monthly_salary??0);
+      const monthly=rateAt(end),currentCycle=azpSalaryJoiningCycle(staff,end),cycleDays=currentCycle.start?azpSalaryDayCount(currentCycle.start,currentCycle.end):30,perDay=monthly/cycleDays,deductRate=perDay;
       const finalRole=setting.role||role,foodRate=Number(setting.fooding_rate||0)||(normName(finalRole)==='driver'?250:(normName(finalRole)==='worker'?150:0));
       const blocked=!join||!monthly||!masterId||start>end;
       const blockedReason=!join?'Salary calculation blocked — Joining Date missing in connected Staff Master.':(!masterId?'Salary calculation blocked — Staff Master connection missing.':(!monthly?'Salary calculation blocked — Salary Master amount missing.':(start>end?'No new eligible salary day in the current cycle.':'')));
@@ -851,12 +897,12 @@
       let cursor=start,complete=false;
       while(cursor<=end){
         const cycle=azpSalaryJoiningCycle(staff,cursor),segStart=cursor,segEnd=cycle.end<end?cycle.end:end;
-        const days=azpSalaryDayCount(cycle.start,cycle.end),rate=monthly/days,dates=[];
+        const days=azpSalaryDayCount(cycle.start,cycle.end),rate=rateAt(segEnd)/days,dates=[];
         while(cursor<=segEnd){if(typeof azpAttDateEligible!=='function'||azpAttDateEligible(staff,cursor))dates.push(cursor);cursor=azpSalaryAddDays(cursor,1)}
-        let present=0,absent=0,half=0,leave=0,fine=0,overtime=0,foodDays=0;
-        dates.forEach(date=>{const ym=date.slice(0,7);if(!maps.has(ym))maps.set(ym,typeof azpAttDayMap==='function'?azpAttDayMap(staff,ym):new Map());const d=typeof azpAttDayData==='function'?azpAttDayData(staff,date,maps.get(ym)):{status:'Present',r:{},foodEligible:true},r=d.r||{};if(d.status==='Absent')absent++;else if(d.status==='Half Day')half++;else if(d.status==='Leave')leave++;else present++;fine+=Number(r.fine_amount||0);if(normName(r.overtime_approval||'Approved')==='approved')overtime+=Number(r.overtime_amount||0);if(d.foodEligible)foodDays++});
+        let present=0,absent=0,half=0,leave=0,fine=0,overtime=0,foodDays=0,gross=0,deduction=0;
+        dates.forEach(date=>{const ym=date.slice(0,7);if(!maps.has(ym))maps.set(ym,typeof azpAttDayMap==='function'?azpAttDayMap(staff,ym):new Map());const d=typeof azpAttDayData==='function'?azpAttDayData(staff,date,maps.get(ym)):{status:'Present',r:{},foodEligible:true},r=d.r||{};const dayRate=rateAt(date)/days;gross+=dayRate;if(d.status==='Absent'){absent++;deduction+=dayRate}else if(d.status==='Half Day'){half++;deduction+=dayRate/2}else if(d.status==='Leave'){leave++;if(!paidLeave)deduction+=dayRate}else present++;fine+=Number(r.fine_amount||0);if(normName(r.overtime_approval||'Approved')==='approved')overtime+=Number(r.overtime_amount||0);if(d.foodEligible)foodDays++});
         const deductionDays=absent+(paidLeave?0:leave)+half*.5,salaryDays=present+half*.5+(paidLeave?leave:0);
-        const gross=monthly*dates.length/days,deduction=monthly*deductionDays/days,payable=Math.max(0,monthly*salaryDays/days-fine+overtime);
+        const payable=Math.max(0,gross-deduction-fine+overtime);
         if(segStart===cycle.start&&segEnd===cycle.end&&dates.length===days)complete=true;
         eligibleAll.push(...dates);
         result.month_breakdown.push({month:cycle.start.slice(0,7),start:segStart,end:segEnd,cycle_start:cycle.start,cycle_end:cycle.end,cycle_days:days,daily_rate:rate,salary_days:salaryDays,eligible_days:dates.length,present_days:present,absent_days:absent,half_days:half,leave_days:leave,gross_salary:azpSalaryRound(gross),attendance_deduction:azpSalaryRound(deduction),fine_deduction:fine,overtime_addition:overtime,reward_amount:0,payable:azpSalaryRound(payable)});
@@ -1781,6 +1827,15 @@
         data.fooding_deduction_per_day = data.fooding_amount;
       }
       if(currentModule==='staffSalaryMaster'){
+        const previous=editId?allData.find(r=>String(r.id)===String(editId)):null;
+        const sameStaff=r=>String(r.master_id||r.masterId||'')===data.master_id||(
+          normName(r.employee_name)===normName(data.employee_name)&&normName(r.role)===normName(data.role));
+        if(previous&&!sameStaff(previous)){showToast('Do not move an existing salary history to another employee.',true);return;}
+        const duplicate=!previous&&allData.some(r=>(r.module==='staffSalaryMaster'||r.collection==='staffSalaryMaster')&&normName(r.status||'Active')!=='inactive'&&sameStaff(r));
+        if(duplicate){showToast('Edit the existing Staff Salary Master entry to add a dated revision.',true);return;}
+        const rates=azpNextSalaryRates(previous,data.monthly_salary,data.salary_effective_date,data.master_joining_date);
+        if(rates.error){showToast(rates.error,true);return;}
+        Object.assign(data,rates);
         data.per_day_salary = data.per_day_salary || Math.round((+data.monthly_salary||0)/30);
         const role=String(data.role||'').toLowerCase();
         data.fooding_rate = role==='indoor staff'?(Number(data.fooding_rate||0)):(data.fooding_rate || (role==='driver'?250:(role==='worker'?150:0)));
@@ -3549,7 +3604,7 @@
       }
       const rows=allData.filter(r=>r.module===key || r.collection===mod.collection);
       if(!rows.length){list.innerHTML=key==='fuel'?fuelOfficeSummary():'';empty?.classList.remove('hidden');return;} empty?.classList.add('hidden');
-      list.innerHTML=(key==='fuel'?fuelOfficeSummary():'')+rows.sort((a,b)=>(b.updatedAtMs||0)-(a.updatedAtMs||0)).map(r=>{ const extra = key==='fuel'?fuelRecordSummary(r):key==='profit'?`<div class="mt-2 chip ${(+r.net_profit||0)>=0?'bg-emerald-100 text-emerald-700':'bg-red-100 text-red-700'}">Net: ${money(r.net_profit)}</div>`: key==='payments'?`<div class="mt-2 chip ${(+r.pending_amount||0)<=0?'bg-emerald-100 text-emerald-700':'bg-orange-100 text-orange-700'}">Pending: ${money(r.pending_amount)}</div>`:''; const eta=key==='jobs'?azpExecutionEtaHtml(r):''; return `<div class="record-card bg-white rounded-lg border p-3 flex items-center justify-between gap-3"><div class="min-w-0"><div>${recordLine(r,mod.fields.slice(0,4))}</div>${extra}${eta}${key==='jobs'?(window.azpQuotationNotesMount?.(r) || ''):''}</div><div class="record-actions flex gap-1"><button onclick="window._edit('${r.id}')" class="px-3 py-2 rounded-lg bg-blue-50 text-blue-700 font-bold text-xs">Edit</button><button onclick="window._del('${r.id}')" class="px-3 py-2 rounded-lg bg-red-50 text-red-700 font-bold text-xs">Delete</button></div></div>`}).join(''); }
+      list.innerHTML=(key==='fuel'?fuelOfficeSummary():'')+rows.sort((a,b)=>(b.updatedAtMs||0)-(a.updatedAtMs||0)).map(r=>{ const extra = key==='staffSalaryMaster'?'<p class="text-xs text-slate-600 mt-1">Rate effective from: '+azpEsc(azpSalaryRateDate(r.salary_effective_date)||'Joining date (legacy)')+'</p>':key==='fuel'?fuelRecordSummary(r):key==='profit'?`<div class="mt-2 chip ${(+r.net_profit||0)>=0?'bg-emerald-100 text-emerald-700':'bg-red-100 text-red-700'}">Net: ${money(r.net_profit)}</div>`: key==='payments'?`<div class="mt-2 chip ${(+r.pending_amount||0)<=0?'bg-emerald-100 text-emerald-700':'bg-orange-100 text-orange-700'}">Pending: ${money(r.pending_amount)}</div>`:''; const eta=key==='jobs'?azpExecutionEtaHtml(r):''; return `<div class="record-card bg-white rounded-lg border p-3 flex items-center justify-between gap-3"><div class="min-w-0"><div>${recordLine(r,mod.fields.slice(0,4))}</div>${extra}${eta}${key==='jobs'?(window.azpQuotationNotesMount?.(r) || ''):''}</div><div class="record-actions flex gap-1"><button onclick="window._edit('${r.id}')" class="px-3 py-2 rounded-lg bg-blue-50 text-blue-700 font-bold text-xs">Edit</button><button onclick="window._del('${r.id}')" class="px-3 py-2 rounded-lg bg-red-50 text-red-700 font-bold text-xs">Delete</button></div></div>`}).join(''); }
 
 
     let azpAutoSalarySyncBusy=false,azpAutoSalarySyncRequested=false;
@@ -3602,7 +3657,7 @@
     }
     function azpSalaryRelevantFingerprint(rows=allData){
       const mods=new Set(['attendance','leaveApproval','driverMaster','workerMaster','indoorStaffMaster','staffSalaryMaster','salarySettings','bonus','referral','salaryFinalApproval','attendanceSettings','advanceRequest']);
-      return JSON.stringify(rows.filter(r=>mods.has(String(r.module||r.collection||''))).map(r=>{const mod=String(r.module||r.collection||''),base=[r.id,mod,r.master_id,r.employee_name,r.staff_name,r.role,r.designation,r.department,r.date,r.leave_from,r.leave_to,r.attendance_status,r.status,r.approval_status,r.company_approval,r.joining_date,r.inactive_date,r.reactivation_date,JSON.stringify(r.employment_periods||[]),r.monthly_salary,r.salary_amount,r.per_day_salary,r.fine_amount,r.overtime_amount,r.overtime_approval,r.bonus_amount,r.amount];if(mod==='salaryFinalApproval')base.push(r.payment_status,r.paid_date,r.paid_through_date,r.next_cycle_start_date,r.settlement_locked,r.extra_bonus,r.hidden_from_salary,r.manual_paid_amount,r.manual_paid_date,r.manual_paid_cycle_start,r.partial_payment_status,r.salary_payment_policy);return base}));
+      return JSON.stringify(rows.filter(r=>mods.has(String(r.module||r.collection||''))).map(r=>{const mod=String(r.module||r.collection||''),base=[r.id,mod,r.master_id,r.employee_name,r.staff_name,r.role,r.designation,r.department,r.date,r.leave_from,r.leave_to,r.attendance_status,r.status,r.approval_status,r.company_approval,r.joining_date,r.inactive_date,r.reactivation_date,JSON.stringify(r.employment_periods||[]),r.monthly_salary,r.salary_amount,r.per_day_salary,r.salary_effective_date,r.salary_rate_base,JSON.stringify(r.salary_rate_history||[]),r.fine_amount,r.overtime_amount,r.overtime_approval,r.bonus_amount,r.amount];if(mod==='salaryFinalApproval')base.push(r.payment_status,r.paid_date,r.paid_through_date,r.next_cycle_start_date,r.settlement_locked,r.extra_bonus,r.hidden_from_salary,r.manual_paid_amount,r.manual_paid_date,r.manual_paid_cycle_start,r.partial_payment_status,r.salary_payment_policy);return base}));
     }
     function azpQueueAutoSalarySync(force=false){
       const fingerprint=azpSalaryRelevantFingerprint();if(!force&&fingerprint===azpLastSalarySourceFingerprint)return;azpLastSalarySourceFingerprint=fingerprint;azpInvalidateSalaryCache();clearTimeout(azpAutoSalarySyncTimer);azpAutoSalarySyncTimer=setTimeout(azpAutoSyncCurrentMonthSalary,550);
