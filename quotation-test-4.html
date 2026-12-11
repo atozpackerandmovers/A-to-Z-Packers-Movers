@@ -2586,6 +2586,7 @@ function formatCurrency(amount) {
 
     // View navigation
     function showView(viewName, keepRevision = false) {
+      window.azpStartQuoteBackground?.(viewName);
       if (viewName === 'form' && !keepRevision) clearQuotationRevision();
       document.querySelectorAll('.view').forEach(v => v.classList.add('hidden'));
       document.getElementById(`${viewName}-view`).classList.remove('hidden');
@@ -2657,11 +2658,24 @@ function formatCurrency(amount) {
       return haystack.includes(q);
     }
 
+    function azpHistoryPhoneKey(value) {
+      const text = String(value ?? '').trim();
+      if (!/^[+\d ()-]+$/.test(text)) return '';
+      const digits = text.replace(/\D/g, '');
+      if (digits.length === 10) return digits;
+      if (digits.length === 12 && digits.startsWith('91')) return digits.slice(2);
+      return '';
+    }
+
     function getFilteredQuotations() {
       const searchEl = document.getElementById('history-search');
-      const term = azpNormalizeSearchText(searchEl && searchEl.value ? searchEl.value : '');
+      const raw = searchEl?.value || '';
+      const phone = azpHistoryPhoneKey(raw);
+      const term = azpNormalizeSearchText(raw);
       const records = [...(quotations || [])].sort((a, b) => azpGetQuotationSortDate(b) - azpGetQuotationSortDate(a));
       if (!term) return records;
+      if (phone) return records.filter(q =>
+        [q.party_mobile, q.partyMobile, q.customerMobile].some(value => azpHistoryPhoneKey(value) === phone));
 
       const routeParts = term.includes(' to ')
         ? term.split(/\s+to\s+/).map(v => v.trim()).filter(Boolean)
@@ -4999,6 +5013,24 @@ function formatCurrency(amount) {
     updateSaleTotals();
   </script>
  
+<script id="azp-quote-startup-gate">
+(function () {
+  const quick = new URLSearchParams(window.location.search).get('quoteEntry') === '1';
+  const pending = [];
+  let started = !quick;
+  window.azpDeferQuoteBackground = function (start) {
+    if (started) start();
+    else pending.push(start);
+  };
+  window.azpStartQuoteBackground = function (view) {
+    if (started || !view || view === 'form' || view === 'preview') return;
+    started = true;
+    for (const start of pending.splice(0)) {
+      try { start(); } catch (error) { console.error('Quotation background startup failed', error); }
+    }
+  };
+})();
+</script>
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/12.10.0/firebase-app.js";
   import {
@@ -5375,6 +5407,7 @@ function formatCurrency(amount) {
 
   window.forceFirebaseHistoryRefresh = refreshGlobalHistoryFromFirebase;
 
+  (window.azpDeferQuoteBackground || (start => start()))(() => {
   // Real-time quotation history sync: when any device saves, every opened device updates.
   try {
     onSnapshot(collection(db, "quotations"), (snap) => {
@@ -5453,6 +5486,7 @@ function formatCurrency(amount) {
   setTimeout(() => {
     if (!window.__azpRealtimeHistoryReady) refreshGlobalHistoryFromFirebase();
   }, 3000);
+  });
 
   if (window.showView) {
     const originalShowView = window.showView;
@@ -7614,7 +7648,8 @@ function bootV9(){
     };
     window.showView.__azpV9 = true;
   }
-  startListeners(); setTimeout(renderV9, 50);
+  (window.azpDeferQuoteBackground || (start => start()))(startListeners);
+  setTimeout(renderV9, 50);
 }
 
 
@@ -13484,7 +13519,7 @@ import { getFirestore, collection, onSnapshot } from "https://www.gstatic.com/fi
   window.azpTodayWorkRefresh=render;
   function bind(){const date=document.getElementById('azp-tw-date');const search=document.getElementById('azp-tw-search');const todayButton=document.getElementById('azp-tw-today-btn');if(date&&!date.value)date.value=todayIST();date?.addEventListener('change',render);search?.addEventListener('input',render);todayButton?.addEventListener('click',()=>{if(date)date.value=todayIST();render();});const list=document.getElementById('azp-tw-list');list?.addEventListener('click',event=>{const docButton=event.target.closest('button[data-doc]');if(docButton){const type=docButton.dataset.doc;const id=docButton.dataset.id;if(type==='planning'&&typeof window.viewPlanningSheet==='function')window.viewPlanningSheet(id);else if(type==='quotation'&&typeof window.viewQuotation==='function')window.viewQuotation(id);else if(type==='agreement'){if(docButton.dataset.existing==='yes'&&typeof window.viewAgreement==='function')window.viewAgreement(id);else if(typeof window.copyPlanningToAgreement==='function')window.copyPlanningToAgreement(id);}return;}const smsButton=event.target.closest('button[data-sms]');if(smsButton)window.azpTodayWorkSmsAction(smsButton.dataset.plan,smsButton.dataset.sms);});render();}
   function listen(){try{onSnapshot(collection(db,'planningSheets'),snapshot=>{planningLoaded=true;plans=snapshot.docs.filter(item=>item.id!=='_setup').map(item=>normalizePlan(item.id,item.data()));if(loadingTimer){clearTimeout(loadingTimer);loadingTimer=null;}render();},error=>{planningLoaded=true;console.error('Today Work planning sync failed',error);const list=document.getElementById('azp-tw-list');if(list)list.innerHTML='<div class="azp-tw-error">Planning Sheet load nahi hui. Firebase permission/internet check kariye.</div>';});onSnapshot(collection(db,'quotations'),snapshot=>{quotes=snapshot.docs.map(item=>normalizeQuote(item.id,item.data()));render();},error=>console.error('Today Work quotation sync failed',error));onSnapshot(collection(db,'agreements'),snapshot=>{agreements=snapshot.docs.filter(item=>item.id!=='_setup').map(item=>normalizeAgreement(item.id,item.data()));render();},error=>console.error('Today Work agreement sync failed',error));}catch(error){planningLoaded=true;console.error('Today Work listener setup failed',error);render();}loadingTimer=setTimeout(()=>{if(!planningLoaded){planningLoaded=true;const list=document.getElementById('azp-tw-list');if(list)list.innerHTML='<div class="azp-tw-error">Planning Sheet response nahi mila. Internet/Firebase check kariye.</div>'; }},8000);}
-  function init(){bind();listen();}
+  function init(){bind();(window.azpDeferQuoteBackground || (start => start()))(listen);}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
 </script>
