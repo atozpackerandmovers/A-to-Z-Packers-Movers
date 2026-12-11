@@ -2710,18 +2710,25 @@ function formatCurrency(amount) {
     }
 
     // Render history
+    function azpHistorySyncNotice() {
+      if (window.__azpQuotationHistoryServerReady === true) return '';
+      if (window.__azpQuotationHistoryUnverified) return 'Could not verify quotation history. Do not treat no matches as proof there is no existing quotation.';
+      return 'Checking quotation history. Search results may be incomplete until live sync finishes.';
+    }
+
     function renderHistory() {
       const container = document.getElementById('history-list');
-
+      const notice = azpHistorySyncNotice();
       if (quotations.length === 0) {
-        container.innerHTML = '<p class="text-gray-500 text-center py-8">No quotations saved yet.</p>';
+        container.innerHTML = '<p class="text-gray-500 text-center py-8" role="status">' +
+          (notice || 'No quotations saved yet.') + '</p>';
         return;
       }
 
       const sortedQuotations = getFilteredQuotations();
       const visibleQuotations = sortedQuotations.slice(0, azpHistoryRenderLimit);
 
-      container.innerHTML = visibleQuotations.map(q => {
+      container.innerHTML = (notice ? '<p class="text-amber-900 bg-amber-50 p-3 rounded" role="status">' + notice + '</p>' : '') + visibleQuotations.map(q => {
         const quoteId = q.__backendId || q.local_id || q.quotation_number;
         return `
         <div class="border border-gray-200 rounded-lg p-4 hover:shadow-md transition-all azp-history-card-wa-wrap">
@@ -5410,17 +5417,28 @@ function formatCurrency(amount) {
   (window.azpDeferQuoteBackground || (start => start()))(() => {
   // Real-time quotation history sync: when any device saves, every opened device updates.
   try {
-    onSnapshot(collection(db, "quotations"), (snap) => {
+    onSnapshot(collection(db, "quotations"), { includeMetadataChanges: true }, (snap) => {
       const remote = snap.docs.map(d => ({ __backendId: d.id, ...d.data() }));
       window.__azpRealtimeHistoryReady = true;
+      if (snap.metadata?.fromCache === false && snap.metadata?.hasPendingWrites === false) {
+        window.__azpQuotationHistoryServerReady = true;
+        window.__azpQuotationHistoryUnverified = false;
+      } else if (snap.metadata?.fromCache === true) {
+        window.__azpQuotationHistoryServerReady = false;
+      }
       if (window.syncHistoryFromSources) {
         window.syncHistoryFromSources(remote);
       }
       console.log("Realtime quotation history synced", remote.length);
     }, (error) => {
+      window.__azpQuotationHistoryServerReady = false;
+      window.__azpQuotationHistoryUnverified = true;
+      window.renderHistory?.();
       console.error("Realtime quotation sync failed:", error);
     });
   } catch (e) {
+    window.__azpQuotationHistoryUnverified = true;
+    window.renderHistory?.();
     console.error("Could not start realtime quotation sync:", e);
   }
 
@@ -5486,6 +5504,12 @@ function formatCurrency(amount) {
   setTimeout(() => {
     if (!window.__azpRealtimeHistoryReady) refreshGlobalHistoryFromFirebase();
   }, 3000);
+  setTimeout(() => {
+    if (!window.__azpQuotationHistoryServerReady) {
+      window.__azpQuotationHistoryUnverified = true;
+      window.renderHistory?.();
+    }
+  }, 12000);
   });
 
   if (window.showView) {
