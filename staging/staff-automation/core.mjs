@@ -20,6 +20,26 @@ function exactKeys(input, allowed) {
 }
 const taskIsOpen = task => !!task && !CLOSED.test(String(task.status || "").trim());
 const bounded = (v, size) => typeof v === "string" ? v.trim().slice(0, size) : "";
+const dialable = value => {
+  const compact = typeof value === "string" ? value.trim().replace(/[ ().-]/g, "") : "";
+  return /^\+?[0-9]{7,15}$/.test(compact) ? compact : "";
+};
+const phoneKey = value => {
+  const digits = dialable(value).replace(/^\+/, "");
+  return /^(?:91|0)[0-9]{10}$/.test(digits) ? digits.slice(-10) : digits;
+};
+// The trusted adapter supplies contactSource only after matching the exact customer/lead.
+// The generic Staff App mobile/assignee fields must never confer this provenance.
+function projectContact(row) {
+  const contact = dialable(row.contact);
+  const staffPhones = Array.isArray(row.staffPhones) ? row.staffPhones.map(phoneKey).filter(Boolean) : [];
+  if (row.contactSource !== "verified-customer-record" || !contact ||
+      staffPhones.includes(phoneKey(contact))) {
+    return {contact: "", contactStatus: "hold-for-verification"};
+  }
+  return {contact, contactStatus: "verified"};
+}
+
 // authenticate must validate issuer, audience, expiry and signature at the trusted server boundary.
 // staffId and serviceSubject are deployment settings, never values supplied by a request.
 // Store methods must enforce the exact immutable staff assignment. No broad listing fallback.
@@ -54,7 +74,7 @@ export function makeStaffAutomation({authenticate, store, staffId, serviceSubjec
         if (output.has(key)) continue;
         output.set(key, {
           taskId: row.id, date: row.dueDate, title: bounded(row.title, 160),
-          customer: bounded(row.customer, 100), contact: bounded(row.contact, 24),
+          customer: bounded(row.customer, 100), ...projectContact(row),
           stage: bounded(row.stage, 60)
         });
       }
