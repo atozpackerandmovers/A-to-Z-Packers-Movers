@@ -2697,6 +2697,7 @@ function formatCurrency(amount) {
 
     // Render history
     function renderHistory() {
+      if (document.getElementById('history-view')?.classList.contains('hidden')) return;
       const container = document.getElementById('history-list');
 
       if (quotations.length === 0) {
@@ -3596,6 +3597,7 @@ function formatCurrency(amount) {
     }
 
     function renderSalesHistory() {
+      if (document.getElementById('sales-view')?.classList.contains('hidden')) return;
       const container = document.getElementById('sales-list');
       const countBadge = document.getElementById('sales-count-badge');
       if (countBadge) countBadge.textContent = String((salesBills || []).length);
@@ -5641,7 +5643,7 @@ function formatCurrency(amount) {
   };
 
   window.azpFirebaseHealthCheck = azpSetupCollections;
-  setTimeout(azpSetupCollections, 900);
+  // Keep the manual health check available without writing test records on startup.
 </script>
 
 
@@ -5838,29 +5840,7 @@ function formatCurrency(amount) {
   window.azpForceSavePlanning = savePlanningRecord;
   window.azpForceSaveAgreement = saveAgreementRecord;
 
-  // create collections and test docs
-  setTimeout(async () => {
-    try {
-      await writeRecord('itemLists', '_setup', { status:'Ready', test:'itemLists Ready', created_at: nowIso() });
-      await writeRecord('planningSheets', '_setup', { status:'Ready', test:'planningSheets Ready', created_at: nowIso() });
-      await writeRecord('agreements', '_setup', { status:'Ready', test:'agreements Ready', created_at: nowIso() });
-    } catch (e) { console.error('AZP setup failed:', e); }
-  }, 500);
-
-  // Direct form hooks. These run in capture mode, so Firestore save happens even if old code fails later.
-  document.addEventListener('submit', async (ev) => {
-    const id = ev.target?.id || '';
-    try {
-      // Planning is saved by its validated form handler; a second writer creates duplicates.
-      // quotation-form is intentionally NOT saved here.
-      // The main quotation submit flow saves Item List once after the core quotation write,
-      // preventing duplicate Firestore writes and unnecessary read/write traffic.
-    } catch (e) {
-      console.error('AZP direct Firestore submit save failed:', id, e);
-      window.showToast?.('Firebase save failed. Check rules and internet.', 'error');
-    }
-  }, true);
-
+  // The validated quotation submit handler saves its own linked item list.
   // Agreement buttons are not submit buttons, so save on click before PDF/share/view.
   document.addEventListener('click', async (ev) => {
     const btn = ev.target?.closest?.('button');
@@ -6001,13 +5981,7 @@ function formatCurrency(amount) {
       }, true);
     }
 
-    // Create setup doc so collection appears in Firebase even before first real save.
-    setDoc(doc(azpAgreementDb, 'agreements', '_setup'), {
-      status: 'Ready',
-      test: 'agreements Ready',
-      section: 'agreements',
-      updatedAt: serverTimestamp()
-    }, { merge: true }).catch(console.error);
+
   });
 </script>
 
@@ -6280,20 +6254,7 @@ Quotation ID: ${rec.quotationId || '-'}`;
   window.addEventListener('DOMContentLoaded', () => {
     document.getElementById('marketing-db-search')?.addEventListener('input', renderMarketingDatabase);
     fetchMarketingDatabase().catch(console.error);
-    setDoc(doc(azpMarketingDb, 'marketingDatabase', '_setup'), {
-      status: 'Ready',
-      collectionName: 'marketingDatabase',
-      fields: {
-        customerName: 'Party Name',
-        customerMobile: 'Party Contact Number',
-        fromLocation: 'From Location',
-        toLocation: 'To Location',
-        totalAmount: 'Total Amount',
-        planningId: 'Planning ID',
-        quotationId: 'Quotation ID'
-      },
-      updatedAt: serverTimestamp()
-    }, { merge: true }).catch(console.error);
+
   });
 </script>
 
@@ -7305,7 +7266,8 @@ function card(r,type,meta={}){
     ${type === 'followup' || type === 'priority' ? `<div class="azp-revise-tools"><button type="button" onclick="azpV9OpenQuote('${id}',true)">📝 Create Revision</button><button type="button" onclick="azpV9LinkRevision('${id}')">Move existing to Revise</button></div>` : ''}
   </div>`;
 }
-function renderV9(){
+function renderV9() {
+      if (document.getElementById('database-view')?.classList.contains('hidden')) return;
   addV9Styles(); ensureTabs(); styleTabs();
   const list = document.getElementById('marketing-db-list');
   if (!list) return;
@@ -8422,7 +8384,7 @@ const app = window.firebaseApp || (getApps().length ? getApp() : initializeApp(A
 const db = window.firebaseDb || getFirestore(app);
 
 let firebaseRows = [];
-let firebaseReady = false;
+let initialLeadSnapshot = false;
 let internalLocalWrite = false;
 
 function safeId(v){
@@ -8460,8 +8422,11 @@ function readLocalRows(){
 }
 function writeLocalRows(rows){
   internalLocalWrite = true;
-  localStorage.setItem(AZP_LEAD_STORAGE_KEY, JSON.stringify(rows || []));
-  internalLocalWrite = false;
+  try {
+    localStorage.setItem(AZP_LEAD_STORAGE_KEY, JSON.stringify(rows || []));
+  } finally {
+    internalLocalWrite = false;
+  }
 }
 async function saveLeadRecord(record){
   const rec = normalizeRecord(record);
@@ -8473,9 +8438,6 @@ async function saveLeadRecord(record){
   }, { merge: true });
   return rec.id;
 }
-async function deleteLeadRecord(id){
-  await deleteDoc(doc(db, AZP_LEAD_COLLECTION, safeId(id)));
-}
 function mergeRows(localRows, remoteRows){
   const map = new Map();
   (localRows || []).map(normalizeRecord).forEach(r => map.set(r.id, r));
@@ -8484,12 +8446,6 @@ function mergeRows(localRows, remoteRows){
     String(b.createdDate || "").localeCompare(String(a.createdDate || "")) ||
     String(b.updatedAtText || "").localeCompare(String(a.updatedAtText || ""))
   );
-}
-async function syncLocalRowsToFirebase(){
-  const rows = readLocalRows();
-  for(const row of rows){
-    try { await saveLeadRecord(row); } catch(e) { console.warn("LeadPipeline save skipped:", e); }
-  }
 }
 function refreshInquiryUI(){
   if(typeof window.azpRenderInquiry === "function"){
@@ -8503,29 +8459,22 @@ function refreshInquiryUI(){
 // Hook localStorage save. Existing Inquiry code can continue using saveRows/localStorage.
 const originalSetItem = localStorage.setItem.bind(localStorage);
 if(!window.__azpLeadPipelineStorageHooked){
+  // Only persist changes made by the user. Rehydrating a snapshot must never
+  // echo it back to Firestore or treat missing local rows as a deletion.
+  const signature = row => {
+    const {updatedAtText, ...fields} = row;
+    return JSON.stringify(fields);
+  };
   localStorage.setItem = function(key, value){
+    if(key !== AZP_LEAD_STORAGE_KEY || internalLocalWrite) return originalSetItem(key, value);
+    const previous = new Map(readLocalRows().map(row => [row.id, signature(row)]));
     originalSetItem(key, value);
-
-    if(key === AZP_LEAD_STORAGE_KEY && !internalLocalWrite){
-      try {
-        const newRows = JSON.parse(value || "[]").map(normalizeRecord);
-        const newIds = new Set(newRows.map(r => r.id));
-        const oldIds = new Set(firebaseRows.map(r => r.id));
-
-        newRows.forEach(r => saveLeadRecord(r).catch(e => console.warn("LeadPipeline Firebase save failed:", e)));
-
-        // Deletions from UI should also remove from Firebase.
-        if(firebaseReady){
-          oldIds.forEach(id => {
-            if(!newIds.has(id)){
-              deleteLeadRecord(id).catch(e => console.warn("LeadPipeline Firebase delete failed:", e));
-            }
-          });
-        }
-      } catch(e) {
-        console.warn("LeadPipeline localStorage parse failed:", e);
+    for(const row of readLocalRows()){
+      if(previous.get(row.id) !== signature(row)){
+        saveLeadRecord(row).catch(e => console.warn("LeadPipeline Firebase save failed:", e));
       }
     }
+    // Explicit delete actions already use azpLeadPipelineDeleteFromFirebase.
   };
   window.__azpLeadPipelineStorageHooked = true;
 }
@@ -8535,20 +8484,18 @@ async function loadLeadPipelineOnce(){
   firebaseRows = snap.docs
     .filter(d => d.id !== "_setup")
     .map(d => normalizeRecord({ id: d.id, firebaseId: d.id, ...d.data() }));
-  firebaseReady = true;
 
   const merged = mergeRows(readLocalRows(), firebaseRows);
   writeLocalRows(merged);
   refreshInquiryUI();
-  await syncLocalRowsToFirebase();
 }
 
 try {
   onSnapshot(collection(db, AZP_LEAD_COLLECTION), (snap) => {
+    initialLeadSnapshot = true;
     firebaseRows = snap.docs
       .filter(d => d.id !== "_setup")
       .map(d => normalizeRecord({ id: d.id, firebaseId: d.id, ...d.data() }));
-    firebaseReady = true;
 
     const merged = mergeRows(readLocalRows(), firebaseRows);
     writeLocalRows(merged);
@@ -8563,8 +8510,10 @@ try {
 window.azpLeadPipelineSaveToFirebase = saveLeadRecord;
 window.azpLeadPipelineLoadFromFirebase = loadLeadPipelineOnce;
 
-document.addEventListener("DOMContentLoaded", loadLeadPipelineOnce);
-setTimeout(loadLeadPipelineOnce, 900);
+// The realtime listener delivers the initial snapshot as well as subsequent changes.
+setTimeout(() => {
+  if(!initialLeadSnapshot) loadLeadPipelineOnce().catch(e => console.warn("Lead refresh failed", e));
+}, 2500);
 </script>
 <!-- END AZP INQUIRY FIREBASE PERMANENT SAVE PATCH -->
 
@@ -8725,7 +8674,8 @@ html,body,#app{max-width:100%!important;overflow-x:hidden!important;}
 
   function linkCard(r){const delivered=/delivered/i.test(r.status||'');return `<div class="azp-inq-card" data-lead-id="${esc(r.id)}"><div class="flex items-start justify-between gap-2 mb-3"><span class="azp-inq-badge" style="background:#ffedd5;color:#c2410c;">🟠 ${esc(r.status||'Pending')}</span><div class="azp-link-dispatch-top-right"><span class="text-xs text-gray-500">📅 ${esc(r.createdDate||'')}</span><button type="button" onclick="azpSendItemListWhatsApp('${esc(r.mobile||'')}')" class="azp-inq-wa-top-logo-btn" aria-label="WhatsApp">${azpInquiryWhatsAppLogo()}</button></div></div><h3 class="text-xl font-extrabold text-gray-800">${esc(r.name||'No Name')}</h3><div class="azp-inq-field-grid"><div class="azp-inq-field"><b>📱 Mobile:</b><br>${esc(r.mobile||'-')}</div><div class="azp-inq-field"><b>🚚 Route:</b><br>${esc(r.from||'-')} → ${esc(r.to||'-')}</div><div class="azp-inq-field"><b>🏠 Requirement:</b><br>${esc(r.requirement||'-')}</div><div class="azp-inq-field"><b>🏢 Floor / Lift:</b><br>${esc(r.floor||'-')}</div></div><div class="azp-inq-card-actions azp-link-dispatch-actions"><button type="button" onclick="azpMarkLinkSent('${esc(r.id)}')" style="background:#059669;">✅ ${delivered?'Delivered':'Mark Delivered'}</button><button type="button" onclick="azpCallLinkDispatchCustomer('${esc(r.id)}')" style="background:#2563eb;">📞 Call</button><button type="button" onclick="azpDeleteInquiry('${esc(r.id)}')" style="background:#dc2626;">🗑 Delete Record</button></div></div>`;}
   function receivedCard(r){return `<div class="azp-inq-card" data-lead-id="${esc(r.id)}"><div class="flex items-center justify-between gap-2 mb-3"><span class="azp-inq-badge" style="background:#dcfce7;color:#166534;">📋 Inventory Received</span><span class="text-xs text-gray-500">📅 ${esc(r.createdDate||'')}</span></div><h3 class="text-xl font-extrabold text-gray-800">${esc(r.customer||r.name||'No Name')}</h3><p class="text-sm text-gray-600 mt-1">📱 ${esc(r.mobile||'-')}</p><p class="text-sm text-gray-600 mt-1">🚚 ${esc(r.from||'-')} → ${esc(r.to||'-')}</p><p class="text-sm font-extrabold text-emerald-700 mt-2">📦 ${esc(r.itemCount||0)} Items | Qty: ${esc(r.totalQty||'-')}</p><div class="azp-inq-card-actions"><button type="button" onclick="azpToggleReceivedView&&azpToggleReceivedView('${esc(r.id)}')" style="background:#334155;">👁 View</button><button type="button" onclick="azpDeleteInquiry('${esc(r.id)}')" style="background:#dc2626;">🗑 Delete</button></div></div>`;}
-  function renderStable(){
+  function renderStable() {
+      if (document.getElementById('inquiry-view')?.classList.contains('hidden')) return;
     const rows=readRows();
     const badge=document.getElementById('inquiry-count-badge'); if(badge){const a=rows.filter(r=>r.type==='link_sent').length,b=rows.filter(r=>r.type==='list_received').length; badge.textContent=`📈 Active Leads: ${a} | 📋 Inventory Lists: ${b}`;}
     const sentList=document.getElementById('azp-link-sent-list');
@@ -8741,8 +8691,7 @@ html,body,#app{max-width:100%!important;overflow-x:hidden!important;}
   window.azpMarkLinkSent=function(id){const rows=readRows(); const r=rows.find(x=>String(x.id)===String(id)||String(x.leadId||'')===String(id)||String(x.firebaseId||'')===String(id)); if(r){r.status='Link Delivered';r.sentDate=today();r.stage='link_dispatch';writeRows(rows);scheduleRender();}};
 
   function boot(){
-    // Clean already deleted records immediately.
-    writeRows(readRows());
+    // readRows already filters deleted leads. Do not save the list during boot.
     // Replace previous render chain with stable no-blink renderer.
     window.azpRenderInquiry=scheduleRender;
     if(typeof window.showView==='function'&&!window.showView.__azpFinalNoBlink){const old=window.showView;window.showView=function(viewName){const res=old.apply(this,arguments); if(viewName==='inquiry')scheduleRender(); return res;};window.showView.__azpFinalNoBlink=true;}
@@ -9322,7 +9271,8 @@ window.azpLeadPipelineDeleteFromFirebase=async function(id){const docId=safeId(i
   function receivedCard(r){
     return `<div class="azp-inq-card" data-lead-id="${esc(r.id)}"><div class="flex items-center justify-between gap-2 mb-3"><span class="azp-inq-badge" style="background:#dcfce7;color:#166534;">📋 Inventory Received</span><span class="text-xs text-gray-500">📅 ${esc(r.createdDate||'')}</span></div><h3 class="text-xl font-extrabold text-gray-800">${esc(r.customer||r.name||'No Name')}</h3><p class="text-sm text-gray-600 mt-1">📱 ${esc(r.mobile||'-')}</p><p class="text-sm text-gray-600 mt-1">🚚 ${esc(r.from||'-')} → ${esc(r.to||'-')}</p><p class="text-sm font-extrabold text-emerald-700 mt-2">📦 ${esc(r.itemCount||0)} Items | Qty: ${esc(r.totalQty||'-')}</p><div class="azp-inq-card-actions"><button type="button" onclick="azpToggleReceivedView&&azpToggleReceivedView('${esc(r.id)}')" style="background:#334155;">👁 View</button><button type="button" onclick="azpDeleteInquiry('${esc(r.id)}')" style="background:#dc2626;">🗑 Delete</button></div></div>`;
   }
-  function renderNow(){
+  function renderNow() {
+      if (document.getElementById('inquiry-view')?.classList.contains('hidden')) return;
     const rows=stableSort(readRows());
     const receivedSet=receivedPhones(rows);
     const sent=rows.filter(r=>r.type==='link_sent').filter(r=>{const p=phone(r.mobile||''); return !(p && receivedSet.has(p));});
@@ -9520,7 +9470,8 @@ window.azpLeadPipelineDeleteFromFirebase=async function(id){const docId=safeId(i
     const delivered=/delivered/i.test(r.status||'');
     return `<div class="azp-inq-card" data-lead-id="${esc(r.id)}"><div class="flex items-start justify-between gap-2 mb-3"><div class="flex flex-wrap items-center gap-2"><span class="azp-inq-badge" style="background:#ffedd5;color:#c2410c;">🟠 ${esc(r.status||'Pending')}</span><span class="azp-record-no-chip-v3">#${numberInDate} / ${totalInDate}</span></div><div class="azp-link-dispatch-top-right"><span class="text-xs text-gray-500">📅 ${esc(formatDate(rowDate(r)))}</span><button type="button" onclick="azpSendItemListWhatsApp('${esc(r.mobile||'')}')" class="azp-inq-wa-top-logo-btn" aria-label="WhatsApp">${whatsappLogo()}</button></div></div><h3 class="text-xl font-extrabold text-gray-800">${esc(r.name||'No Name')}</h3><div class="azp-inq-field-grid"><div class="azp-inq-field"><b>📱 Mobile:</b><br>${esc(r.mobile||'-')}</div><div class="azp-inq-field"><b>🚚 Route:</b><br>${esc(r.from||'-')} → ${esc(r.to||'-')}</div><div class="azp-inq-field"><b>🏠 Requirement:</b><br>${esc(r.requirement||'-')}</div><div class="azp-inq-field"><b>🏢 Floor / Lift:</b><br>${esc(r.floor||'-')}</div></div><div class="azp-inq-card-actions azp-link-dispatch-actions"><button type="button" onclick="azpMarkLinkSent('${esc(r.id)}')" style="background:#059669;">✅ ${delivered?'Delivered':'Mark Delivered'}</button><button type="button" onclick="azpCallLinkDispatchCustomer('${esc(r.id)}')" style="background:#2563eb;">📞 Call</button><button type="button" onclick="azpDeleteInquiry('${esc(r.id)}')" style="background:#dc2626;">🗑 Delete Record</button></div></div>`;
   }
-  function renderNow(){
+  function renderNow() {
+      if (document.getElementById('inquiry-view')?.classList.contains('hidden')) return;
     const allRows = stableSort(readRows());
     const receivedSet = receivedPhones(allRows);
     const sent = allRows.filter(r=>r.type==='link_sent').filter(r=>{const p=phone(r.mobile||''); return !(p && receivedSet.has(p));});
@@ -11096,9 +11047,7 @@ import { getFirestore, collection, onSnapshot, getDocs } from "https://www.gstat
   setTimeout(() => { hookShowView(); render(); }, 300);
   // Sabse important: Execution software backup yahi collection me save karta hai; isko quotation pehle se read karta hai.
   listenDirect("quotationStatuses");
-  // Main execution collection direct fallback - query/index issue bypass.
-  listenDirect("azpExecutionRecords");
-  // Main execution collection query fallback.
+  // Read only quotation notices here. quotationStatuses remains the backup.
   listenModuleQuery();
   // Old/future optional sources; fail hone par quotation ka main kaam disturb nahi hoga.
   listenDirect("quotationNotifications");
@@ -11312,122 +11261,17 @@ import { getFirestore, collection, onSnapshot, getDocs } from "https://www.gstat
 .azp-vendor-empty{padding:12px!important;color:#991b1b!important;background:#fef2f2!important;border-radius:12px!important;font-weight:800!important;font-size:13px!important;}
 .azp-team-contact-select{background:#fff!important;}
 </style>
-<script id="azp-real-vendor-search-js">
+
+<script id="azp-planning-team-leader-js">
 (function(){
-  if(window.__AZP_REAL_VENDOR_SEARCH_INSTALLED__) return;
-  window.__AZP_REAL_VENDOR_SEARCH_INSTALLED__ = true;
+  if(window.__AZP_TEAM_LEADER_INSTALLED__) return;
+  window.__AZP_TEAM_LEADER_INSTALLED__ = true;
 
   const TEAM_CONTACTS = {
     'Somnath':'6371559676','Sanjay':'7854966736','Ajay':'7008730669','Ajaya':'7008730669','Mahesh':'8144837884','Santosh':'9556981815','Sanjeet':'9124680906','Bapun':'9853828320','Pradip':'8249681713'
   };
 
-  const STATIC_VENDOR_CONTACTS = [
-    ['Electrician','Cuttack','6371559401'],['Electrician','Jajpur','9938711379'],['Electrician','Kendrapada','9861333566'],['Electrician','Kendrapara','9861333566'],
-    ['Electrician','Bhadrak','7978156813'],['Electrician','Angul','7978882657'],['Electrician','Angul','7008872994'],['Electrician','Balangir','9583314710'],
-    ['Electrician','Bhubaneswar','8144208821'],['Electrician','Bhubaneswar','9692540943'],['Electrician','BBSR','8144208821'],['Electrician','BBSR','9692540943'],
-    ['Electrician','Muniguda','7008563113'],['Electrician','Muniguda','9935627452'],['Electrician','Bhawanipatna','9078180187'],['Electrician','Dhenkanal','9348528362'],
-    ['Electrician','Bhanjanagar','7437816855'],['Electrician','Nabarangpur','8914203956'],['Electrician','Nabrangpur','8914203956'],['Electrician','Balasore','8984439025'],
-    ['Electrician','Sambalpur','8093712008'],['Electrician','Berhampur','7377151815'],['Electrician','Koraput','8249384762'],['Electrician','Jharsuguda','9439395565'],
-    ['Electrician','Nuapada','9438068536'],['Electrician','Kesinga','8144103036'],['Electrician','Sonapur','9178032736'],['Electrician','Nayagarh','7978659538'],
-    ['Electrician','Bargarh','8457846118'],['Electrician','Badbil','8144778486'],['Electrician','Paradip','8249930639'],['Electrician','Paralakhemundi','8249084390'],
-    ['Electrician','Gajapati','8249084390'],['Electrician','Keonjhar','9658672748'],['Electrician','Chatrapur','8328828013'],['Electrician','Rayagada','8455957857'],
-    ['Electrician','Puri','9937864594'],['Electrician','Talcher','7008377286'],['Electrician','Rourkela','7735631082'],
-    ['AC Mechanic','Mahendra','Mahendra'],['AC Mechanic','Mahendra',''],['AC Mechanic','AC Mechanic',''],['Vendor','Mahendra','']
-  ].map(([category,district,phone])=>({category,district,phone}));
-
-  let firebaseVendorRows = [];
   const norm = v => String(v||'').toLowerCase().replace(/[^a-z0-9]+/g,'');
-  const digits = v => String(v||'').replace(/\D/g,'');
-  const esc = v => String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-
-  function normalizeVendorObject(o){
-    o = o || {};
-    const district = o.district || o.city || o.location || o.area || o.place || o.vendorDistrict || o.name || o.vendorName || '';
-    const category = o.category || o.vendorCategory || o.type || o.workType || o.service || 'Vendor';
-    const name = o.name || o.vendorName || o.person || o.contactPerson || '';
-    const phone = o.phone || o.mobile || o.contact || o.contactNumber || o.number || o.vendorContact || o.contact_no || '';
-    return {category:String(category||'Vendor'), district:String(district||name||'Vendor'), name:String(name||''), phone:String(phone||'')};
-  }
-  function allVendors(){
-    const rows = [...STATIC_VENDOR_CONTACTS, ...firebaseVendorRows.map(normalizeVendorObject)];
-    const seen = new Set();
-    return rows.filter(r=>{
-      const key = norm(r.category)+'|'+norm(r.district)+'|'+digits(r.phone)+'|'+norm(r.name);
-      if(seen.has(key)) return false; seen.add(key); return true;
-    });
-  }
-  function matchRows(query){
-    const q = String(query||'').trim();
-    const nq = norm(q), dq = digits(q);
-    let rows = allVendors();
-    if(nq || dq){
-      rows = rows.filter(r => norm(r.district).includes(nq) || norm(r.category).includes(nq) || norm(r.name).includes(nq) || digits(r.phone).includes(dq));
-    }
-    // put exact district/category matches first
-    rows.sort((a,b)=>{
-      const ae = norm(a.district)===nq || norm(a.name)===nq ? -1 : 0;
-      const be = norm(b.district)===nq || norm(b.name)===nq ? -1 : 0;
-      return ae-be || String(a.district).localeCompare(String(b.district));
-    });
-    return rows.slice(0,40);
-  }
-
-  function wrapVendorInput(input){
-    if(!input || input.__azpVendorSearchReady) return;
-    input.__azpVendorSearchReady = true;
-    input.type = 'text';
-    input.setAttribute('inputmode','search');
-    input.setAttribute('autocomplete','off');
-    input.classList.add('azp-vendor-search-box');
-    input.placeholder = input.placeholder || 'Type district / category / vendor name';
-
-    const parent = input.parentNode;
-    const wrapper = document.createElement('div');
-    wrapper.className = 'azp-vendor-field-wrap';
-    parent.insertBefore(wrapper, input);
-    wrapper.appendChild(input);
-    const box = document.createElement('div');
-    box.className = 'azp-vendor-suggestions';
-    box.id = input.id + '_azp_suggestions';
-    wrapper.appendChild(box);
-    let active = -1;
-
-    function choose(r){
-      input.value = r.phone ? String(r.phone) : [r.district,r.name].filter(Boolean).join(' - ');
-      input.dataset.vendorDistrict = r.district || '';
-      input.dataset.vendorCategory = r.category || '';
-      input.dataset.vendorName = r.name || '';
-      input.dispatchEvent(new Event('input',{bubbles:true}));
-      input.dispatchEvent(new Event('change',{bubbles:true}));
-      hide();
-    }
-    function render(){
-      const rows = matchRows(input.value);
-      active = -1;
-      if(!rows.length){
-        box.innerHTML = '<div class="azp-vendor-empty">No contact found. District name type kariye, e.g. Cuttack, Puri, Rourkela.</div>';
-      } else {
-        box.innerHTML = rows.map((r,i)=>`<button type="button" class="azp-vendor-option" data-i="${i}"><span class="azp-vendor-main">📍 ${esc(r.district||'Vendor')} ${r.phone ? '— 📞 '+esc(r.phone) : ''}</span><span class="azp-vendor-sub">${esc(r.category||'Vendor')}${r.name ? ' | '+esc(r.name) : ''}</span></button>`).join('');
-        box.querySelectorAll('.azp-vendor-option').forEach((btn,i)=>{
-          btn.addEventListener('mousedown',e=>{e.preventDefault(); choose(rows[i]);});
-          btn.addEventListener('click',e=>{e.preventDefault(); choose(rows[i]);});
-        });
-      }
-      box.classList.add('show');
-    }
-    function hide(){ box.classList.remove('show'); }
-    input.addEventListener('focus', render);
-    input.addEventListener('click', render);
-    input.addEventListener('input', render);
-    input.addEventListener('keydown', function(e){
-      const opts = Array.from(box.querySelectorAll('.azp-vendor-option'));
-      if(e.key === 'Escape') { hide(); return; }
-      if(e.key === 'ArrowDown'){ e.preventDefault(); active = Math.min(active+1, opts.length-1); opts.forEach(o=>o.classList.remove('active')); opts[active]?.classList.add('active'); opts[active]?.scrollIntoView({block:'nearest'}); }
-      if(e.key === 'ArrowUp'){ e.preventDefault(); active = Math.max(active-1, 0); opts.forEach(o=>o.classList.remove('active')); opts[active]?.classList.add('active'); }
-      if(e.key === 'Enter' && active>=0){ e.preventDefault(); opts[active]?.dispatchEvent(new Event('mousedown',{bubbles:true})); }
-    });
-    document.addEventListener('click', e => { if(!wrapper.contains(e.target)) hide(); });
-  }
 
   function patchTeamLeader(){
     const leader = document.getElementById('plan_team_leader');
@@ -11452,37 +11296,7 @@ import { getFirestore, collection, onSnapshot, getDocs } from "https://www.gstat
     sync();
   }
 
-  async function loadFirebaseVendorRows(){
-    try{
-      if(!window.firebaseDb) return;
-      const mod = await import('https://www.gstatic.com/firebasejs/12.10.0/firebase-firestore.js');
-      const cols = ['vendors','vendorContacts','vendorList','executionVendors','acMechanicVendors','electricianVendors','vendorMaster'];
-      const rows=[];
-      for(const c of cols){
-        try{ const snap = await mod.getDocs(mod.collection(window.firebaseDb,c)); snap.docs.forEach(d=>rows.push({firebaseId:d.id,...d.data()})); }catch(e){}
-      }
-      firebaseVendorRows = rows.map(normalizeVendorObject).filter(r=>r.district || r.phone || r.name);
-    }catch(e){ console.warn('Vendor Firebase read skipped', e); }
-  }
-
-  function boot(){
-    patchTeamLeader();
-    ['plan_vendor_1','plan_vendor_2','plan_vendor_3','agr_vendor_1','agr_vendor_2','agr_vendor_3','plan_fitter_contact'].forEach(id=>wrapVendorInput(document.getElementById(id)));
-  }
-
-  document.addEventListener('DOMContentLoaded', boot);
-  setTimeout(boot,200); setTimeout(boot,1000); setTimeout(boot,2500);
-  loadFirebaseVendorRows().then(()=>setTimeout(boot,100));
-
-  if(typeof window.showView === 'function' && !window.showView.__azpRealVendorSearch){
-    const old = window.showView;
-    window.showView = function(viewName){
-      const res = old.apply(this, arguments);
-      if(viewName === 'planning-sheet' || viewName === 'agreement-sheet') setTimeout(boot,80);
-      return res;
-    };
-    window.showView.__azpRealVendorSearch = true;
-  }
+  document.addEventListener('DOMContentLoaded', patchTeamLeader);
 })();
 </script>
 <!-- END AZP ACTUAL FIX: Planning Sheet Team Leader + Vendor Searchable Dropdown -->
@@ -11503,153 +11317,7 @@ import { getFirestore, collection, onSnapshot, getDocs } from "https://www.gstat
 .azp-safe-vendor-empty{padding:12px!important;background:#fff7ed!important;color:#9a3412!important;border:1px solid #fed7aa!important;border-radius:12px!important;font-size:13px!important;font-weight:900!important;line-height:1.45!important;}
 .azp-safe-vendor-status{display:inline-block!important;margin-top:6px!important;background:#eff6ff!important;color:#1d4ed8!important;border:1px solid #bfdbfe!important;border-radius:999px!important;padding:4px 9px!important;font-size:11px!important;font-weight:900!important;}
 </style>
-<script id="azp-safe-vendor-live-sync-js">
-(function(){
-  if(window.__AZP_SAFE_VENDOR_LIVE_SYNC_FINAL__) return;
-  window.__AZP_SAFE_VENDOR_LIVE_SYNC_FINAL__ = true;
-  const FIREBASE_CONFIG = {
-    apiKey: "AIzaSyC4I13JSUkhun5DgpgLlnyiimTzdPobT14",
-    authDomain: "az-packers-quotation.firebaseapp.com",
-    projectId: "az-packers-quotation",
-    storageBucket: "az-packers-quotation.firebasestorage.app",
-    messagingSenderId: "682004383688",
-    appId: "1:682004383688:web:b795a19579dba9a612a2fd"
-  };
-  const STATIC_DISTRICT_CONTACTS = [
-    ['Electrician','Cuttack','6371559401',''],['Electrician','Jajpur','9938711379',''],['Electrician','Kendrapada','9861333566',''],['Electrician','Kendrapara','9861333566',''],['Electrician','Bhadrak','7978156813',''],['Electrician','Angul','7978882657',''],['Electrician','Angul','7008872994',''],['Electrician','Balangir','9583314710',''],['Electrician','Bhubaneswar','8144208821',''],['Electrician','Bhubaneswar','9692540943',''],['Electrician','BBSR','8144208821',''],['Electrician','BBSR','9692540943',''],['Electrician','Muniguda','7008563113',''],['Electrician','Muniguda','9935627452',''],['Electrician','Bhawanipatna','9078180187',''],['Electrician','Dhenkanal','9348528362',''],['Electrician','Bhanjanagar','7437816855',''],['Electrician','Nabarangpur','8914203956',''],['Electrician','Nabrangpur','8914203956',''],['Electrician','Balasore','8984439025',''],['Electrician','Sambalpur','8093712008',''],['Electrician','Berhampur','7377151815',''],['Electrician','Koraput','8249384762',''],['Electrician','Jharsuguda','9439395565',''],['Electrician','Nuapada','9438068536',''],['Electrician','Kesinga','8144103036',''],['Electrician','Sonapur','9178032736',''],['Electrician','Nayagarh','7978659538',''],['Electrician','Bargarh','8457846118',''],['Electrician','Badbil','8144778486',''],['Electrician','Paradip','8249930639',''],['Electrician','Paralakhemundi','8249084390',''],['Electrician','Gajapati','8249084390',''],['Electrician','Keonjhar','9658672748',''],['Electrician','Chatrapur','8328828013',''],['Electrician','Rayagada','8455957857',''],['Electrician','Puri','9937864594',''],['Electrician','Talcher','7008377286',''],['Electrician','Rourkela','7735631082','']
-  ].map(([category,city,phone,name])=>({category,city,phone,name,source:'Saved District List'}));
-  let firebaseRowsByCollection = {};
-  let lastStatus = 'Loading vendor contacts...';
-  const norm = v => String(v||'').toLowerCase().replace(/[^a-z0-9]+/g,'');
-  const txt = v => String(v||'').trim();
-  const digits = v => String(v||'').replace(/\D/g,'');
-  const esc = v => String(v??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  function normalizeVendor(raw, source){
-    raw = raw || {};
-    const name = txt(raw.vendor_name || raw.vendorName || raw.name || raw.contact_person || raw.contactPerson || raw.person || raw.employee_name || raw.staff_name || '');
-    const city = txt(raw.vendor_city || raw.vendorCity || raw.city || raw.district || raw.location || raw.area || raw.service_area || raw.serviceArea || raw.place || raw.vendor_state || raw.state || '');
-    const category = txt(raw.vendor_category || raw.vendorCategory || raw.category || raw.service_type || raw.serviceType || raw.service || raw.vendor_type || raw.type || 'Vendor');
-    const phone = txt(raw.contact_number || raw.contactNumber || raw.phone || raw.mobile || raw.whatsapp_number || raw.whatsappNumber || raw.number || raw.contact || raw.vendor_contact || raw.vendorContact || raw.vendor_mobile || raw.vendorMobile || '');
-    const status = norm(raw.vendor_status || raw.status || 'Active');
-    return {name, city: city || name || 'Vendor', category, phone, status, source};
-  }
-  function looksLikeVendor(raw){
-    if(!raw) return false;
-    const combined = norm([raw.module, raw.collection, raw.section, raw.vendor_category, raw.vendorCategory, raw.service_type, raw.serviceType, raw.vendor_name, raw.vendorName, raw.contact_number, raw.whatsapp_number, raw.vendor_city].join(' '));
-    return combined.includes('vendors') || combined.includes('vendor') || !!(raw.vendor_name || raw.vendorName || raw.vendor_category || raw.vendorCategory || raw.vendor_city || raw.contact_number || raw.whatsapp_number || raw.contactNumber);
-  }
-  function allVendors(){
-    const rows = Object.values(firebaseRowsByCollection).flat().concat(STATIC_DISTRICT_CONTACTS);
-    const seen = new Set();
-    return rows.filter(r=>{
-      if(!r || (!r.phone && !r.name && !r.city)) return false;
-      if(norm(r.status).includes('blacklist') || norm(r.status).includes('inactive')) return false;
-      const key = [norm(r.category), norm(r.city), digits(r.phone), norm(r.name)].join('|');
-      if(seen.has(key)) return false; seen.add(key); return true;
-    });
-  }
-  function filterRows(query){
-    const nq = norm(query), dq = digits(query);
-    let rows = allVendors();
-    if(nq || dq){
-      rows = rows.filter(r => norm(r.city).includes(nq) || norm(r.name).includes(nq) || norm(r.category).includes(nq) || norm(r.source).includes(nq) || digits(r.phone).includes(dq));
-    }
-    rows.sort((a,b)=>{
-      const af = (String(a.source).includes('Firebase') ? 0 : 1), bf = (String(b.source).includes('Firebase') ? 0 : 1);
-      const exactA = (norm(a.city)===nq || norm(a.name)===nq || norm(a.category)===nq) ? -1 : 0;
-      const exactB = (norm(b.city)===nq || norm(b.name)===nq || norm(b.category)===nq) ? -1 : 0;
-      const acA = norm(a.category).includes('acmechanic') || norm(a.category).includes('ac') ? -1 : 0;
-      const acB = norm(b.category).includes('acmechanic') || norm(b.category).includes('ac') ? -1 : 0;
-      return exactA-exactB || acA-acB || af-bf || String(a.city).localeCompare(String(b.city)) || String(a.name).localeCompare(String(b.name));
-    });
-    return rows.slice(0,100);
-  }
-  function setInputValue(input, r){
-    const value = [r.city, r.name, r.phone].filter(Boolean).join(' - ');
-    input.value = value || r.phone || '';
-    input.dataset.vendorName = r.name || '';
-    input.dataset.vendorCity = r.city || '';
-    input.dataset.vendorCategory = r.category || '';
-    input.dataset.vendorPhone = r.phone || '';
-    input.dispatchEvent(new Event('input',{bubbles:true}));
-    input.dispatchEvent(new Event('change',{bubbles:true}));
-  }
-  function updateDatalist(input){
-    if(!input || !input.__azpDatalist) return;
-    const rows = filterRows(input.value || '').slice(0,50);
-    input.__azpDatalist.innerHTML = rows.map(r=>`<option value="${esc([r.city,r.name,r.phone].filter(Boolean).join(' - '))}">${esc((r.category||'Vendor')+' • '+(r.source||''))}</option>`).join('');
-  }
-  function enhanceInput(input){
-    if(!input || input.__azpSafeVendorEnhanced) return;
-    input.__azpSafeVendorEnhanced = true;
-    input.type = 'text'; input.setAttribute('inputmode','search'); input.setAttribute('autocomplete','off'); input.classList.add('azp-safe-vendor-input');
-    input.placeholder = input.placeholder || 'Type city / vendor / category, then select contact';
-    const datalist = document.createElement('datalist'); datalist.id = 'azpVendorList_' + input.id; document.body.appendChild(datalist); input.setAttribute('list', datalist.id); input.__azpDatalist = datalist;
-    const wrap = document.createElement('div'); wrap.className = 'azp-safe-vendor-wrap';
-    input.parentNode.insertBefore(wrap,input); wrap.appendChild(input);
-    const list = document.createElement('div'); list.className = 'azp-safe-vendor-list'; wrap.appendChild(list);
-    const status = document.createElement('span'); status.className='azp-safe-vendor-status'; status.textContent=lastStatus; wrap.appendChild(status);
-    let active=-1;
-    function render(){
-      updateDatalist(input);
-      status.textContent = lastStatus + ' | Total: ' + allVendors().length;
-      const rows = filterRows(input.value); active=-1;
-      if(!rows.length){ list.innerHTML = '<div class="azp-safe-vendor-empty">No vendor found. Execution Software → Vendors me Vendor Category / City / Contact Number check kijiye. Save ke baad quotation page refresh kijiye.</div>'; }
-      else{
-        list.innerHTML = '<span class="azp-safe-vendor-count">'+rows.length+' vendor contacts found</span>' + rows.map((r,i)=>{
-          const title = `${r.city||'Vendor'}${r.name?' - '+r.name:''}${r.phone?' - '+r.phone:''}`;
-          const meta = `${r.category||'Vendor'} • ${r.source||'Vendor'}`;
-          return `<button type="button" class="azp-safe-vendor-item" data-i="${i}"><span class="azp-safe-vendor-title">${esc(title)}</span><span class="azp-safe-vendor-meta">${esc(meta)}</span></button>`;
-        }).join('');
-        list.querySelectorAll('.azp-safe-vendor-item').forEach((btn,i)=>{
-          btn.addEventListener('mousedown', ev=>{ ev.preventDefault(); setInputValue(input, rows[i]); list.classList.remove('show'); });
-          btn.addEventListener('click', ev=>{ ev.preventDefault(); setInputValue(input, rows[i]); list.classList.remove('show'); });
-        });
-      }
-      list.classList.add('show');
-    }
-    input.addEventListener('focus', render); input.addEventListener('click', render); input.addEventListener('input', render);
-    input.addEventListener('keydown', e=>{
-      const opts=[...list.querySelectorAll('.azp-safe-vendor-item')];
-      if(e.key==='Escape') list.classList.remove('show');
-      if(e.key==='ArrowDown'){ e.preventDefault(); active=Math.min(active+1, opts.length-1); opts.forEach(o=>o.classList.remove('active')); opts[active]?.classList.add('active'); opts[active]?.scrollIntoView({block:'nearest'}); }
-      if(e.key==='ArrowUp'){ e.preventDefault(); active=Math.max(active-1,0); opts.forEach(o=>o.classList.remove('active')); opts[active]?.classList.add('active'); }
-      if(e.key==='Enter' && active>=0){ e.preventDefault(); opts[active]?.dispatchEvent(new Event('mousedown',{bubbles:true})); }
-    });
-    document.addEventListener('click', e=>{ if(!wrap.contains(e.target)) list.classList.remove('show'); });
-    updateDatalist(input);
-  }
-  function setupAll(){
-    ['plan_vendor_1','plan_vendor_2','plan_vendor_3','agr_vendor_1','agr_vendor_2','agr_vendor_3','plan_fitter_contact','agr_fitter_contact'].forEach(id=>enhanceInput(document.getElementById(id)));
-  }
-  function refreshAllLists(){ document.querySelectorAll('.azp-safe-vendor-input').forEach(updateDatalist); }
-  async function startFirebase(){
-    try{
-      const appMod = await import('https://www.gstatic.com/firebasejs/12.10.0/firebase-app.js');
-      const fs = await import('https://www.gstatic.com/firebasejs/12.10.0/firebase-firestore.js');
-      const app = window.firebaseApp || (appMod.getApps().length ? appMod.getApp() : appMod.initializeApp(FIREBASE_CONFIG));
-      const db = window.firebaseDb || fs.getFirestore(app); window.firebaseApp = app; window.firebaseDb = db;
-      const collections = ['vendors','azpExecutionRecords','vendorContacts','azpQuotationVendors'];
-      collections.forEach(col=>{
-        try{
-          fs.onSnapshot(fs.collection(db,col), snap=>{
-            const rows = snap.docs.map(d=>({firebaseId:d.id,...(d.data()||{})})).filter(looksLikeVendor).map(d=>normalizeVendor(d,'Firebase '+col));
-            firebaseRowsByCollection[col] = rows;
-            lastStatus = 'Vendor sync OK';
-            window.azpSafeVendorRows = allVendors();
-            setupAll(); refreshAllLists();
-          }, err=>{ console.warn('Vendor read failed: '+col, err); lastStatus = 'Vendor read issue: '+col; });
-        }catch(e){ console.warn('Vendor listener failed: '+col, e); }
-      });
-      // one-time fallback reads too
-      setTimeout(()=>collections.forEach(async col=>{ try{ const snap=await fs.getDocs(fs.collection(db,col)); firebaseRowsByCollection[col]=snap.docs.map(d=>({firebaseId:d.id,...(d.data()||{})})).filter(looksLikeVendor).map(d=>normalizeVendor(d,'Firebase '+col)); lastStatus='Vendor sync OK'; setupAll(); refreshAllLists(); }catch(e){} }), 1200);
-    }catch(e){ console.warn('Vendor Firebase sync skipped', e); lastStatus='Vendor sync script loaded, Firebase read skipped'; setupAll(); }
-  }
-  document.addEventListener('DOMContentLoaded', setupAll); setupAll(); setTimeout(setupAll,500); setTimeout(setupAll,1500);
-  new MutationObserver(()=>setupAll()).observe(document.documentElement,{childList:true,subtree:true});
-  startFirebase();
-})();
-</script>
+
 <!-- END AZP SAFE VENDOR LIVE SYNC - FINAL DIRECT PATCH -->
 
 
@@ -11665,143 +11333,7 @@ import { getFirestore, collection, onSnapshot, getDocs } from "https://www.gstat
 .azp-uv-empty{background:#fff7ed!important;color:#9a3412!important;border:1px solid #fed7aa!important;border-radius:12px!important;padding:12px!important;font-size:13px!important;font-weight:900!important;line-height:1.45!important;}
 .azp-uv-status{display:block!important;margin-top:6px!important;font-size:11px!important;font-weight:900!important;color:#1d4ed8!important;background:#eff6ff!important;border:1px solid #bfdbfe!important;border-radius:999px!important;padding:4px 9px!important;width:max-content!important;max-width:100%!important;}
 </style>
-<script id="azp-universal-vendor-js">
-(function(){
-  if(window.__AZP_UNIVERSAL_VENDOR_DROPDOWN_202607__) return;
-  window.__AZP_UNIVERSAL_VENDOR_DROPDOWN_202607__ = true;
-  const CFG = {
-    apiKey: "AIzaSyC4I13JSUkhun5DgpgLlnyiimTzdPobT14",
-    authDomain: "az-packers-quotation.firebaseapp.com",
-    projectId: "az-packers-quotation",
-    storageBucket: "az-packers-quotation.firebasestorage.app",
-    messagingSenderId: "682004383688",
-    appId: "1:682004383688:web:b795a19579dba9a612a2fd"
-  };
-  const STATIC = [
-    ['Electrician','Cuttack','6371559401',''],['Electrician','Jajpur','9938711379',''],['Electrician','Kendrapada','9861333566',''],['Electrician','Kendrapara','9861333566',''],['Electrician','Bhadrak','7978156813',''],['Electrician','Angul','7978882657',''],['Electrician','Angul','7008872994',''],['Electrician','Balangir','9583314710',''],['Electrician','Bhubaneswar','8144208821',''],['Electrician','Bhubaneswar','9692540943',''],['Electrician','BBSR','8144208821',''],['Electrician','BBSR','9692540943',''],['Electrician','Muniguda','7008563113',''],['Electrician','Muniguda','9935627452',''],['Electrician','Bhawanipatna','9078180187',''],['Electrician','Dhenkanal','9348528362',''],['Electrician','Bhanjanagar','7437816855',''],['Electrician','Nabarangpur','8914203956',''],['Electrician','Nabrangpur','8914203956',''],['Electrician','Balasore','8984439025',''],['Electrician','Sambalpur','8093712008',''],['Electrician','Berhampur','7377151815',''],['Electrician','Koraput','8249384762',''],['Electrician','Jharsuguda','9439395565',''],['Electrician','Nuapada','9438068536',''],['Electrician','Kesinga','8144103036',''],['Electrician','Sonapur','9178032736',''],['Electrician','Nayagarh','7978659538',''],['Electrician','Bargarh','8457846118',''],['Electrician','Badbil','8144778486',''],['Electrician','Paradip','8249930639',''],['Electrician','Paralakhemundi','8249084390',''],['Electrician','Gajapati','8249084390',''],['Electrician','Keonjhar','9658672748',''],['Electrician','Chatrapur','8328828013',''],['Electrician','Rayagada','8455957857',''],['Electrician','Puri','9937864594',''],['Electrician','Talcher','7008377286',''],['Electrician','Rourkela','7735631082','']
-  ].map(([category,city,phone,name])=>({category,city,phone,name,source:'Saved District List'}));
-  let firebaseRows = [], statusText = 'Loading Firebase vendors...';
-  const text = v => String(v==null?'':v).trim();
-  const dig = v => text(v).replace(/\D/g,'');
-  const norm = v => text(v).toLowerCase().replace(/[^a-z0-9]+/g,'');
-  const esc = v => text(v).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-  function getPhone(r){ return text(r.contact_number||r.contactNumber||r.phone||r.mobile||r.whatsapp_number||r.whatsappNumber||r.number||r.contact||r.vendor_contact||r.vendorContact||r.vendor_mobile||r.vendorMobile||r.staff_mobile||''); }
-  function isVendorLike(r){
-    if(!r) return false;
-    const phone = getPhone(r);
-    const hay = norm([r.module,r.collection,r.section,r.vendor_name,r.vendorName,r.vendor_category,r.vendorCategory,r.vendor_city,r.vendorCity,r.city,r.district,r.service_type,r.serviceType,r.service_area,r.vendor_search_text].join(' '));
-    // Main point: DO NOT depend only on category. If it has vendor fields/contact, accept it.
-    return !!phone && (hay.includes('vendor') || !!(r.vendor_name||r.vendorName||r.vendor_city||r.vendorCity||r.vendor_category||r.vendorCategory||r.service_type||r.serviceType||r.service_area));
-  }
-  function normalize(r, source){
-    const phone = getPhone(r);
-    return {
-      phone,
-      name: text(r.vendor_name||r.vendorName||r.name||r.contact_person||r.contactPerson||r.person||''),
-      city: text(r.vendor_city||r.vendorCity||r.city||r.district||r.location||r.area||r.service_area||r.serviceArea||r.place||''),
-      category: text(r.vendor_category||r.vendorCategory||r.category||r.service_type||r.serviceType||r.service||r.vendor_type||r.type||'Vendor'),
-      status: norm(r.vendor_status||r.status||'Active'),
-      source
-    };
-  }
-  function rowsAll(){
-    const seen = new Set(), out = [];
-    [...firebaseRows, ...STATIC].forEach(r=>{
-      if(!r || !r.phone) return;
-      if(String(r.status||'').includes('blacklist') || String(r.status||'').includes('inactive')) return;
-      const key = dig(r.phone) + '|' + norm(r.city) + '|' + norm(r.name);
-      if(seen.has(key)) return; seen.add(key); out.push(r);
-    });
-    return out;
-  }
-  function searchRows(q){
-    const nq = norm(q), dq = dig(q);
-    let rows = rowsAll();
-    if(nq || dq){
-      rows = rows.filter(r=> norm(r.city).includes(nq) || norm(r.name).includes(nq) || norm(r.category).includes(nq) || norm(r.source).includes(nq) || dig(r.phone).includes(dq));
-    }
-    rows.sort((a,b)=>{
-      const exactA = (norm(a.city)===nq || norm(a.name)===nq || dig(a.phone)===dq) ? -1 : 0;
-      const exactB = (norm(b.city)===nq || norm(b.name)===nq || dig(b.phone)===dq) ? -1 : 0;
-      const fireA = String(a.source).includes('Firebase') ? -1 : 0;
-      const fireB = String(b.source).includes('Firebase') ? -1 : 0;
-      return exactA-exactB || fireA-fireB || text(a.city).localeCompare(text(b.city)) || text(a.name).localeCompare(text(b.name));
-    });
-    return rows.slice(0,120);
-  }
-  function applyValue(input,r){
-    // Keep contact number visible in the same blank box, with city/name for clarity.
-    input.value = [r.city, r.name, r.phone].filter(Boolean).join(' - ') || r.phone;
-    input.dataset.vendorPhone = r.phone||''; input.dataset.vendorCity = r.city||''; input.dataset.vendorName = r.name||''; input.dataset.vendorCategory = r.category||'';
-    input.dispatchEvent(new Event('input',{bubbles:true}));
-    input.dispatchEvent(new Event('change',{bubbles:true}));
-  }
-  function enhance(input){
-    if(!input || input.__azpUniversalVendorEnhanced) return;
-    input.__azpUniversalVendorEnhanced = true;
-    try{ input.removeAttribute('list'); }catch(e){}
-    input.setAttribute('type','text'); input.setAttribute('inputmode','search'); input.setAttribute('autocomplete','off');
-    input.placeholder = input.placeholder || 'Type district/city/category/vendor and select contact';
-    const parent = input.parentNode;
-    const wrap = document.createElement('div'); wrap.className = 'azp-uv-wrap';
-    parent.insertBefore(wrap, input); wrap.appendChild(input);
-    const list = document.createElement('div'); list.className='azp-uv-list'; wrap.appendChild(list);
-    const status = document.createElement('span'); status.className='azp-uv-status'; status.textContent=statusText; wrap.appendChild(status);
-    let active = -1;
-    function render(){
-      const rows = searchRows(input.value||''); active=-1;
-      status.textContent = statusText + ' | Total vendors: ' + rowsAll().length;
-      if(!rows.length){ list.innerHTML = '<div class="azp-uv-empty">No vendor found. Execution Software → Vendors me Vendor City, Category, Contact Number save karke Quotation page refresh kijiye.</div>'; }
-      else{
-        list.innerHTML = rows.map((r,i)=>`<button type="button" class="azp-uv-item" data-i="${i}"><span class="azp-uv-title">📍 ${esc(r.city||'Vendor')} ${r.name?'— '+esc(r.name):''} ${r.phone?'— 📞 '+esc(r.phone):''}</span><span class="azp-uv-meta">${esc(r.category||'Vendor')} • ${esc(r.source||'Firebase')}</span></button>`).join('');
-        list.querySelectorAll('.azp-uv-item').forEach((btn,i)=>{
-          btn.addEventListener('mousedown',ev=>{ev.preventDefault(); applyValue(input,rows[i]); list.classList.remove('show');});
-          btn.addEventListener('click',ev=>{ev.preventDefault(); applyValue(input,rows[i]); list.classList.remove('show');});
-        });
-      }
-      list.classList.add('show');
-    }
-    input.addEventListener('focus', render); input.addEventListener('click', render); input.addEventListener('input', render);
-    input.addEventListener('keydown', e=>{
-      const opts = Array.from(list.querySelectorAll('.azp-uv-item'));
-      if(e.key==='Escape') list.classList.remove('show');
-      if(e.key==='ArrowDown'){ e.preventDefault(); active=Math.min(active+1, opts.length-1); opts.forEach(o=>o.classList.remove('active')); opts[active]?.classList.add('active'); opts[active]?.scrollIntoView({block:'nearest'}); }
-      if(e.key==='ArrowUp'){ e.preventDefault(); active=Math.max(active-1,0); opts.forEach(o=>o.classList.remove('active')); opts[active]?.classList.add('active'); }
-      if(e.key==='Enter' && active>=0){ e.preventDefault(); opts[active]?.dispatchEvent(new Event('mousedown',{bubbles:true})); }
-    });
-    document.addEventListener('click', e=>{ if(!wrap.contains(e.target)) list.classList.remove('show'); });
-  }
-  function setup(){
-    ['plan_vendor_1','plan_vendor_2','plan_vendor_3','agr_vendor_1','agr_vendor_2','agr_vendor_3','plan_fitter_contact','agr_fitter_contact'].forEach(id=>enhance(document.getElementById(id)));
-  }
-  function refreshOpen(){ document.querySelectorAll('.azp-uv-status').forEach(x=>x.textContent=statusText+' | Total vendors: '+rowsAll().length); }
-  async function start(){
-    setup();
-    try{
-      const appMod = await import('https://www.gstatic.com/firebasejs/12.10.0/firebase-app.js');
-      const fs = await import('https://www.gstatic.com/firebasejs/12.10.0/firebase-firestore.js');
-      const app = window.firebaseApp || (appMod.getApps().length ? appMod.getApp() : appMod.initializeApp(CFG));
-      const db = window.firebaseDb || fs.getFirestore(app); window.firebaseApp=app; window.firebaseDb=db;
-      const collections = ['azpExecutionRecords','vendors','azpQuotationVendors','vendorContacts'];
-      let loaded = 0;
-      collections.forEach(col=>{
-        try{
-          fs.onSnapshot(fs.collection(db,col), snap=>{
-            const next = snap.docs.map(d=>({firebaseId:d.id,...(d.data()||{})})).filter(isVendorLike).map(r=>normalize(r,'Firebase '+col));
-            firebaseRows = firebaseRows.filter(r=>r.source !== 'Firebase '+col).concat(next);
-            loaded++; statusText = 'Vendor sync OK'; window.azpUniversalVendorRows = rowsAll(); setup(); refreshOpen();
-          }, err=>{ console.warn('Vendor read failed '+col,err); statusText='Vendor read issue: '+col; refreshOpen(); });
-        }catch(e){ console.warn('Vendor listener start failed '+col,e); }
-      });
-      setTimeout(()=>{ if(!loaded){ statusText='Vendor sync waiting. Static list ready.'; refreshOpen(); } }, 2500);
-    }catch(e){ console.warn('Universal vendor Firebase skipped', e); statusText='Static list ready. Firebase read skipped.'; refreshOpen(); }
-  }
-  document.addEventListener('DOMContentLoaded', setup);
-  setup(); setTimeout(setup,300); setTimeout(setup,1200); setTimeout(setup,2500);
-  new MutationObserver(setup).observe(document.documentElement,{childList:true,subtree:true});
-  start();
-})();
-</script>
+
 <!-- END AZP UNIVERSAL VENDOR DROPDOWN PATCH -->
 
 
@@ -11822,119 +11354,7 @@ import { getFirestore, collection, onSnapshot, getDocs } from "https://www.gstat
 .azp-clean-vendor-empty{padding:11px 12px!important;border-radius:13px!important;background:#fff7ed!important;border:1px solid #fed7aa!important;color:#9a3412!important;font-size:13px!important;font-weight:850!important;line-height:1.35!important;}
 .azp-clean-vendor-count{display:block!important;margin-bottom:7px!important;color:#047857!important;background:#ecfdf5!important;border:1px solid #a7f3d0!important;border-radius:999px!important;padding:5px 10px!important;font-size:11px!important;font-weight:900!important;}
 </style>
-<script id="azp-final-clean-vendor-filter-js">
-(function(){
-  if(window.__AZP_FINAL_CLEAN_VENDOR_FILTER__) return;
-  window.__AZP_FINAL_CLEAN_VENDOR_FILTER__ = true;
-  const IDS=['plan_vendor_1','plan_vendor_2','plan_vendor_3','agr_vendor_1','agr_vendor_2','agr_vendor_3','plan_fitter_contact','agr_fitter_contact'];
-  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const norm=v=>String(v||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,' ');
-  const tight=v=>String(v||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'');
-  const digits=v=>String(v||'').replace(/\D/g,'');
-  function allRows(){
-    const rows = Array.isArray(window.azpUniversalVendorRows) ? window.azpUniversalVendorRows : [];
-    const seen=new Set(), out=[];
-    rows.forEach(r=>{
-      if(!r) return;
-      const phone=String(r.phone||r.contact_number||r.contactNumber||r.mobile||r.whatsapp_number||'').trim();
-      if(!phone) return;
-      const city=String(r.city||r.vendor_city||r.district||r.location||'').trim();
-      const name=String(r.name||r.vendor_name||r.vendorName||'').trim();
-      const category=String(r.category||r.vendor_category||r.service_type||'Vendor').trim();
-      const source=String(r.source||'Firebase').trim();
-      const status=tight(r.status||r.vendor_status||'');
-      if(status.includes('inactive')||status.includes('blacklist')) return;
-      const key=digits(phone)+'|'+tight(city)+'|'+tight(name)+'|'+tight(category);
-      if(seen.has(key)) return; seen.add(key);
-      out.push({phone,city,name,category,source});
-    });
-    return out;
-  }
-  function matchRows(q){
-    const nq=norm(q), tq=tight(q), dq=digits(q);
-    if(!tq && !dq) return [];
-    const words=nq.split(/\s+/).filter(Boolean);
-    let rows=allRows().filter(r=>{
-      const hay=norm([r.city,r.name,r.category,r.source,r.phone].join(' '));
-      const hayT=tight([r.city,r.name,r.category,r.source,r.phone].join(' '));
-      const phone=digits(r.phone);
-      return (dq && phone.includes(dq)) || words.every(w=>hay.includes(w)) || hayT.includes(tq);
-    });
-    rows.sort((a,b)=>{
-      const aExact=(tight(a.city)===tq||tight(a.name)===tq||digits(a.phone)===dq)?0:1;
-      const bExact=(tight(b.city)===tq||tight(b.name)===tq||digits(b.phone)===dq)?0:1;
-      const aStarts=(tight(a.city).startsWith(tq)||tight(a.name).startsWith(tq)||tight(a.category).startsWith(tq))?0:1;
-      const bStarts=(tight(b.city).startsWith(tq)||tight(b.name).startsWith(tq)||tight(b.category).startsWith(tq))?0:1;
-      const aFire=String(a.source).toLowerCase().includes('firebase')?0:1;
-      const bFire=String(b.source).toLowerCase().includes('firebase')?0:1;
-      return aExact-bExact || aStarts-bStarts || aFire-bFire || String(a.city).localeCompare(String(b.city)) || String(a.name).localeCompare(String(b.name));
-    });
-    return rows.slice(0,30);
-  }
-  function setValue(input,r){
-    input.value=[r.city,r.name,r.phone].filter(Boolean).join(' - ');
-    input.dataset.vendorPhone=r.phone||'';
-    input.dataset.vendorCity=r.city||'';
-    input.dataset.vendorName=r.name||'';
-    input.dataset.vendorCategory=r.category||'';
-    input.dispatchEvent(new Event('input',{bubbles:true}));
-    input.dispatchEvent(new Event('change',{bubbles:true}));
-  }
-  function hideOld(){
-    document.querySelectorAll('.azp-safe-vendor-list,.azp-vendor-list,.azp-vendor-dropdown,.azp-uv-list,.azp-vendor-box,.azp-vendor-picker-panel').forEach(x=>{x.classList.remove('show');x.style.display='none';});
-  }
-  function enhance(input){
-    if(!input || input.__azpCleanVendorFinal) return;
-    input.__azpCleanVendorFinal=true;
-    input.setAttribute('type','text');
-    input.setAttribute('inputmode','search');
-    input.setAttribute('autocomplete','off');
-    input.removeAttribute('list');
-    input.classList.add('azp-clean-vendor-input');
-    input.placeholder='Type city / vendor / category, then select';
-    let wrap=input.closest('.azp-clean-vendor-wrap');
-    if(!wrap){
-      wrap=document.createElement('div'); wrap.className='azp-clean-vendor-wrap';
-      input.parentNode.insertBefore(wrap,input); wrap.appendChild(input);
-    }
-    const list=document.createElement('div'); list.className='azp-clean-vendor-list'; wrap.appendChild(list);
-    let active=-1;
-    function render(){
-      hideOld();
-      const q=input.value||'';
-      const rows=matchRows(q);
-      active=-1;
-      if(!String(q).trim()){
-        list.innerHTML='<div class="azp-clean-vendor-help">Type city, vendor name, category or number. Example: <b>Keonjhar</b>, <b>AC Mechanic</b>, <b>Manoj</b>.</div>';
-      }else if(!rows.length){
-        list.innerHTML='<div class="azp-clean-vendor-empty">No matching vendor found. Check city/category spelling or add vendor in Execution → Vendors.</div>';
-      }else{
-        list.innerHTML='<span class="azp-clean-vendor-count">'+rows.length+' matching vendor found</span>'+rows.map((r,i)=>`<button type="button" class="azp-clean-vendor-item" data-i="${i}"><span class="azp-clean-vendor-title">${esc(r.city||'Vendor')}${r.name?' - '+esc(r.name):''} - ${esc(r.phone)}</span><span class="azp-clean-vendor-meta">${esc(r.category||'Vendor')} • ${esc(r.source||'Firebase')}</span></button>`).join('');
-        list.querySelectorAll('.azp-clean-vendor-item').forEach((btn,i)=>{
-          btn.addEventListener('mousedown',e=>{e.preventDefault();setValue(input,rows[i]);list.classList.remove('show');});
-          btn.addEventListener('click',e=>{e.preventDefault();setValue(input,rows[i]);list.classList.remove('show');});
-        });
-      }
-      list.classList.add('show');
-    }
-    input.addEventListener('focus',render,true);
-    input.addEventListener('click',render,true);
-    input.addEventListener('input',render,true);
-    input.addEventListener('keydown',e=>{
-      const opts=[...list.querySelectorAll('.azp-clean-vendor-item')];
-      if(e.key==='Escape') list.classList.remove('show');
-      if(e.key==='ArrowDown'){e.preventDefault();active=Math.min(active+1,opts.length-1);opts.forEach(o=>o.classList.remove('active'));opts[active]?.classList.add('active');opts[active]?.scrollIntoView({block:'nearest'});}
-      if(e.key==='ArrowUp'){e.preventDefault();active=Math.max(active-1,0);opts.forEach(o=>o.classList.remove('active'));opts[active]?.classList.add('active');}
-      if(e.key==='Enter'&&active>=0){e.preventDefault();opts[active].dispatchEvent(new Event('mousedown',{bubbles:true}));}
-    },true);
-    document.addEventListener('click',e=>{if(!wrap.contains(e.target)) list.classList.remove('show');},true);
-  }
-  function setup(){IDS.forEach(id=>enhance(document.getElementById(id))); hideOld();}
-  document.addEventListener('DOMContentLoaded',setup);
-  setup(); setTimeout(setup,300); setTimeout(setup,1200); setTimeout(setup,2500); setInterval(setup,4000);
-  new MutationObserver(setup).observe(document.documentElement,{childList:true,subtree:true});
-})();
-</script>
+
 <!-- END AZP FINAL CLEAN VENDOR FILTER PATCH -->
 
 
@@ -11960,113 +11380,7 @@ import { getFirestore, collection, onSnapshot, getDocs } from "https://www.gstat
 .azp-fast-vendor-help{background:#f8fafc!important;border:1px dashed #cbd5e1!important;color:#475569!important;}
 .azp-fast-vendor-empty{background:#fff7ed!important;border:1px solid #fed7aa!important;color:#9a3412!important;}
 </style>
-<script id="azp-fast-single-vendor-js">
-(function(){
-  if(window.__AZP_FAST_SINGLE_VENDOR_FINAL__) return;
-  window.__AZP_FAST_SINGLE_VENDOR_FINAL__=true;
-  const IDS=['plan_vendor_1','plan_vendor_2','plan_vendor_3','agr_vendor_1','agr_vendor_2','agr_vendor_3','plan_fitter_contact','agr_fitter_contact'];
-  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const norm=v=>String(v||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,' ');
-  const tight=v=>String(v||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'');
-  const digits=v=>String(v||'').replace(/\D/g,'');
-  const isAcCat=c=>{const x=tight(c); return x.includes('acmechanic')||x.includes('ac')||x.includes('aircondition')||x.includes('airconditioning')||x.includes('acfitter')||x.includes('acservice');};
-  const isElecCat=c=>{const x=tight(c); return x.includes('electrician')||x.includes('electrical')||x.includes('electric');};
-  function sourceRows(){
-    const base=Array.isArray(window.azpUniversalVendorRows)?window.azpUniversalVendorRows:[];
-    const seen=new Set(), out=[];
-    base.forEach(r=>{
-      if(!r) return;
-      const phone=String(r.phone||r.contact_number||r.contactNumber||r.mobile||r.whatsapp_number||r.whatsappNumber||'').trim();
-      if(!phone) return;
-      const city=String(r.city||r.vendor_city||r.vendorCity||r.district||r.location||r.area||'').trim();
-      const name=String(r.name||r.vendor_name||r.vendorName||r.contact_person||'').trim();
-      const category=String(r.category||r.vendor_category||r.vendorCategory||r.service_type||r.serviceType||'Vendor').trim();
-      const source=String(r.source||'Firebase').replace(/^Firebase\s+/,'Firebase ').trim();
-      const status=tight(r.status||r.vendor_status||'');
-      if(status.includes('inactive')||status.includes('blacklist')) return;
-      const key=digits(phone)+'|'+tight(city)+'|'+tight(name)+'|'+tight(category);
-      if(seen.has(key)) return; seen.add(key);
-      out.push({phone,city,name,category,source});
-    });
-    return out;
-  }
-  function queryRows(q){
-    q=String(q||'');
-    const nq=norm(q), tq=tight(q), dq=digits(q);
-    if(tq.length<2 && dq.length<3) return [];
-    const wantsElec=/electric|electri/i.test(q);
-    const wantsAc=/\bac\b|mechanic|air\s*condition|fitter/i.test(q);
-    const words=nq.split(/\s+/).filter(Boolean);
-    let rows=sourceRows().filter(r=>{
-      const hay=norm([r.city,r.name,r.category,r.phone].join(' '));
-      const hayT=tight([r.city,r.name,r.category,r.phone].join(' '));
-      const phone=digits(r.phone);
-      const categoryOK = wantsElec ? isElecCat(r.category) : (wantsAc ? isAcCat(r.category) : isAcCat(r.category));
-      if(!categoryOK) return false;
-      return (dq && phone.includes(dq)) || words.every(w=>hay.includes(w)) || hayT.includes(tq);
-    });
-    rows.sort((a,b)=>{
-      const ax=(tight(a.city)===tq||tight(a.name)===tq||digits(a.phone)===dq)?0:1;
-      const bx=(tight(b.city)===tq||tight(b.name)===tq||digits(b.phone)===dq)?0:1;
-      const as=(tight(a.city).startsWith(tq)||tight(a.name).startsWith(tq))?0:1;
-      const bs=(tight(b.city).startsWith(tq)||tight(b.name).startsWith(tq))?0:1;
-      const af=String(a.source).toLowerCase().includes('firebase')?0:1;
-      const bf=String(b.source).toLowerCase().includes('firebase')?0:1;
-      return ax-bx || as-bs || af-bf || String(a.city).localeCompare(String(b.city)) || String(a.name).localeCompare(String(b.name));
-    });
-    return rows.slice(0,8);
-  }
-  function removeOldPopups(root){
-    (root||document).querySelectorAll('.azp-safe-vendor-list,.azp-vendor-list,.azp-vendor-dropdown,.azp-uv-list,.azp-vendor-box,.azp-vendor-picker-panel,.azp-clean-vendor-list,.azp-safe-vendor-status,.azp-uv-status,.azp-vendor-status,datalist[id^="azpVendorList_"]').forEach(n=>{try{n.remove();}catch(e){}});
-    IDS.forEach(id=>{const el=document.getElementById(id); if(el){el.removeAttribute('list');}});
-  }
-  function pick(input,list,r){
-    input.value=[r.city,r.name,r.phone].filter(Boolean).join(' - ');
-    input.dataset.vendorPhone=r.phone; input.dataset.vendorCity=r.city; input.dataset.vendorName=r.name; input.dataset.vendorCategory=r.category;
-    input.dataset.azpVendorSelected='1'; input.dataset.azpVendorSelectedValue=input.value;
-    list.classList.remove('show'); list.innerHTML='';
-    setTimeout(()=>{list.classList.remove('show'); list.innerHTML='';},0);
-    input.dispatchEvent(new Event('change',{bubbles:true}));
-  }
-  function enhance(original){
-    if(!original || original.__azpFastVendorReady) return;
-    let parent=original.parentNode;
-    // clone once to remove previous heavy dropdown listeners from older patches
-    const input=original.cloneNode(true);
-    input.__azpFastVendorReady=true;
-    input.__azpVendorSearchReady=true; input.__azpSafeVendorEnhanced=true; input.__azpUniversalVendorEnhanced=true; input.__azpCleanVendorFinal=true;
-    input.setAttribute('type','text'); input.setAttribute('inputmode','search'); input.setAttribute('autocomplete','off'); input.removeAttribute('list');
-    input.classList.add('azp-fast-vendor-input'); input.classList.remove('azp-clean-vendor-input','azp-safe-vendor-input');
-    input.placeholder='Type city / vendor / AC Mechanic 🔎';
-    original.replaceWith(input);
-    removeOldPopups(parent);
-    let wrap=input.closest('.azp-fast-vendor-wrap');
-    if(!wrap){ wrap=document.createElement('div'); wrap.className='azp-fast-vendor-wrap'; input.parentNode.insertBefore(wrap,input); wrap.appendChild(input); }
-    const list=document.createElement('div'); list.className='azp-fast-vendor-list'; wrap.appendChild(list);
-    let active=-1, timer=null;
-    function draw(){
-      removeOldPopups(document);
-      const q=input.value||''; const rows=queryRows(q); active=-1;
-      if(!String(q).trim() || tight(q).length<2){
-        list.innerHTML='<div class="azp-fast-vendor-help">Type at least 2 letters. Example: <b>Badbil</b>, <b>Manoj</b>, <b>AC Mechanic</b>.</div>';
-      }else if(!rows.length){
-        list.innerHTML='<div class="azp-fast-vendor-empty">No AC Mechanic vendor found for this text.</div>';
-      }else{
-        list.innerHTML='<span class="azp-fast-vendor-count">'+rows.length+' matching AC Mechanic vendor</span>'+rows.map((r,i)=>`<button type="button" class="azp-fast-vendor-item" data-i="${i}"><span class="azp-fast-vendor-title">${esc(r.city||'Vendor')}${r.name?' - '+esc(r.name):''} - ${esc(r.phone)}</span><span class="azp-fast-vendor-meta">${esc(r.category||'AC Mechanic')} • ${esc(r.source||'Firebase')}</span></button>`).join('');
-        list.querySelectorAll('.azp-fast-vendor-item').forEach((btn,i)=>{btn.addEventListener('mousedown',e=>{e.preventDefault();pick(input,list,rows[i]);});btn.addEventListener('click',e=>{e.preventDefault();pick(input,list,rows[i]);});});
-      }
-      list.classList.add('show');
-    }
-    function schedule(){ clearTimeout(timer); timer=setTimeout(draw,80); }
-    input.addEventListener('focus',schedule,{passive:true}); input.addEventListener('click',schedule,{passive:true}); input.addEventListener('input',schedule,{passive:true});
-    input.addEventListener('keydown',e=>{const opts=[...list.querySelectorAll('.azp-fast-vendor-item')]; if(e.key==='Escape') list.classList.remove('show'); if(e.key==='ArrowDown'){e.preventDefault();active=Math.min(active+1,opts.length-1);opts.forEach(o=>o.classList.remove('active'));opts[active]?.classList.add('active');} if(e.key==='ArrowUp'){e.preventDefault();active=Math.max(active-1,0);opts.forEach(o=>o.classList.remove('active'));opts[active]?.classList.add('active');} if(e.key==='Enter'&&active>=0){e.preventDefault();opts[active].dispatchEvent(new Event('mousedown',{bubbles:true}));}});
-    document.addEventListener('click',e=>{if(!wrap.contains(e.target)) list.classList.remove('show');},true);
-  }
-  function setup(){ removeOldPopups(document); IDS.forEach(id=>enhance(document.getElementById(id))); }
-  document.addEventListener('DOMContentLoaded',setup); setup(); setTimeout(setup,250); setTimeout(setup,1000); setTimeout(setup,2500);
-  new MutationObserver(()=>{clearTimeout(window.__azpFastVendorSetupTimer); window.__azpFastVendorSetupTimer=setTimeout(setup,120);}).observe(document.documentElement,{childList:true,subtree:true});
-})();
-</script>
+
 <!-- END AZP FAST SINGLE VENDOR DROPDOWN PATCH -->
 
 
@@ -12112,31 +11426,7 @@ import { getFirestore, collection, onSnapshot, getDocs } from "https://www.gstat
   display:none!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important;height:0!important;max-height:0!important;padding:0!important;margin:0!important;border:0!important;overflow:hidden!important;
 }
 </style>
-<script id="azp-no-overlap-vendor-js">
-(function(){
-  if(window.__AZP_NO_OVERLAP_VENDOR_PATCH__) return;
-  window.__AZP_NO_OVERLAP_VENDOR_PATCH__=true;
-  function closeOtherOpenLists(active){
-    document.querySelectorAll('.azp-fast-vendor-list.show').forEach(function(list){
-      if(list!==active) list.classList.remove('show');
-    });
-  }
-  document.addEventListener('focusin',function(e){
-    var input=e.target && e.target.closest && e.target.closest('.azp-fast-vendor-input');
-    if(!input) return;
-    var wrap=input.closest('.azp-fast-vendor-wrap');
-    var list=wrap && wrap.querySelector('.azp-fast-vendor-list');
-    closeOtherOpenLists(list);
-  },true);
-  document.addEventListener('input',function(e){
-    var input=e.target && e.target.closest && e.target.closest('.azp-fast-vendor-input');
-    if(!input) return;
-    var wrap=input.closest('.azp-fast-vendor-wrap');
-    var list=wrap && wrap.querySelector('.azp-fast-vendor-list');
-    closeOtherOpenLists(list);
-  },true);
-})();
-</script>
+
 <!-- END AZP NO-OVERLAP VENDOR DROPDOWN PATCH -->
 
 
@@ -12145,40 +11435,7 @@ import { getFirestore, collection, onSnapshot, getDocs } from "https://www.gstat
 .azp-instant-vendor-help{display:none!important;}
 .azp-instant-vendor-list.show:empty{display:none!important;}
 </style>
-<script id="azp-final-vendor-close-clean-js">
-(function(){
-  if(window.__AZP_FINAL_VENDOR_CLOSE_CLEAN__) return;
-  window.__AZP_FINAL_VENDOR_CLOSE_CLEAN__=true;
-  function hideAll(except){
-    document.querySelectorAll('.azp-instant-vendor-list,.azp-fast-vendor-list').forEach(function(l){
-      if(l!==except){ l.classList.remove('show'); if(l.classList.contains('azp-instant-vendor-list')) l.innerHTML=''; }
-    });
-  }
-  document.addEventListener('focusin',function(e){
-    var input=e.target && e.target.closest && e.target.closest('.azp-fast-vendor-input');
-    if(!input){ hideAll(null); return; }
-    var wrap=input.closest('.azp-fast-vendor-wrap');
-    hideAll(wrap && wrap.querySelector('.azp-instant-vendor-list'));
-  },true);
-  document.addEventListener('mousedown',function(e){
-    var item=e.target && e.target.closest && e.target.closest('.azp-instant-vendor-item,.azp-fast-vendor-item');
-    if(!item) return;
-    var wrap=item.closest('.azp-fast-vendor-wrap');
-    var list=wrap && (wrap.querySelector('.azp-instant-vendor-list')||wrap.querySelector('.azp-fast-vendor-list'));
-    var input=wrap && wrap.querySelector('.azp-fast-vendor-input');
-    setTimeout(function(){
-      if(list){ list.classList.remove('show'); list.innerHTML=''; }
-      if(input){ input.dataset.azpVendorSelected='1'; input.dataset.azpVendorSelectedValue=input.value; input.blur(); }
-      hideAll(null);
-    },10);
-  },true);
-  document.addEventListener('input',function(e){
-    var input=e.target && e.target.closest && e.target.closest('.azp-fast-vendor-input');
-    if(!input) return;
-    if(input.dataset.azpVendorSelectedValue && input.value!==input.dataset.azpVendorSelectedValue){ input.dataset.azpVendorSelected='0'; }
-  },true);
-})();
-</script>
+
 
 
 
@@ -12197,132 +11454,7 @@ import { getFirestore, collection, onSnapshot, getDocs } from "https://www.gstat
 .azp-live-all-vendor-empty{padding:11px 12px!important;border-radius:12px!important;background:#fff7ed!important;border:1px solid #fed7aa!important;color:#9a3412!important;font-size:13px!important;line-height:1.35!important;font-weight:900!important}
 .azp-live-all-vendor-loading{padding:11px 12px!important;border-radius:12px!important;background:#eff6ff!important;border:1px solid #bfdbfe!important;color:#1e3a8a!important;font-size:13px!important;line-height:1.35!important;font-weight:900!important}
 </style>
-<script type="module" id="azp-live-vendor-all-collection-override-js">
-import { initializeApp, getApps, getApp } from 'https://www.gstatic.com/firebasejs/12.10.0/firebase-app.js';
-import { getFirestore, collection, onSnapshot, getDocs } from 'https://www.gstatic.com/firebasejs/12.10.0/firebase-firestore.js';
-(function(){
-  if(window.__AZP_LIVE_VENDOR_ALL_COLLECTION_OVERRIDE_20260710__) return;
-  window.__AZP_LIVE_VENDOR_ALL_COLLECTION_OVERRIDE_20260710__ = true;
-  const firebaseConfig={apiKey:'AIzaSyC4I13JSUkhun5DgpgLlnyiimTzdPobT14',authDomain:'az-packers-quotation.firebaseapp.com',projectId:'az-packers-quotation',storageBucket:'az-packers-quotation.firebasestorage.app',messagingSenderId:'682004383688',appId:'1:682004383688:web:b795a19579dba9a612a2fd'};
-  const app=getApps().length?getApp():initializeApp(firebaseConfig);
-  const db=getFirestore(app);
-  const IDS=['plan_vendor_1','plan_vendor_2','plan_vendor_3','agr_vendor_1','agr_vendor_2','agr_vendor_3','plan_fitter_contact','agr_fitter_contact'];
-  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const tight=v=>String(v||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'');
-  const digits=v=>String(v||'').replace(/\D/g,'');
-  const text=v=>String(v||'').trim();
-  let vendorRows=[];
-  let loaded=false;
-  const sources={};
 
-  function isDeleted(d){
-    const s=tight([d.vendor_status,d.status,d.record_status,d.delete_status,d.isDeleted,d.deleted,d.removed].join(' '));
-    return s.includes('inactive')||s.includes('blacklist')||s.includes('suspend')||s.includes('deleted')||s.includes('removed')||s==='true';
-  }
-  function normalizeVendor(id,d,source){
-    if(!d || isDeleted(d)) return null;
-    const phone=text(d.contact_number||d.contactNumber||d.whatsapp_number||d.whatsappNumber||d.mobile||d.phone||d.vendor_mobile||d.vendorMobile||d.contact||d.number||'');
-    if(!phone || digits(phone).length<7) return null;
-    const hasVendorField = d.vendor_name || d.vendorName || d.vendor_city || d.vendorCity || d.vendor_category || d.vendorCategory || d.service_type || d.serviceType || d.whatsapp_number || d.contact_number;
-    const mod=tight(d.module||d.collection||d.section||d.type||'');
-    if(!hasVendorField && mod && !(mod.includes('vendor')||id.toLowerCase().includes('vendor'))) return null;
-    const city=text(d.vendor_city||d.vendorCity||d.city||d.district||d.location||d.area||d.service_city||d.serviceCity||'');
-    const name=text(d.vendor_name||d.vendorName||d.name||d.contact_person||d.person_name||d.party_name||'');
-    const category=text(d.vendor_category||d.vendorCategory||d.service_type||d.serviceType||d.category||d.service||d.vendor_type||'Vendor');
-    return {id,source,phone,city,name,category,search:[city,name,category,phone,d.service_area,d.serviceArea,d.remarks,d.vendor_state,d.vendorState].join(' ')};
-  }
-  function publish(){
-    const seen=new Set(); const out=[];
-    Object.values(sources).flat().forEach(r=>{
-      if(!r) return;
-      const key=(digits(r.phone)||tight(r.phone))+'|'+tight(r.city)+'|'+tight(r.name);
-      if(seen.has(key)) return;
-      seen.add(key); out.push(r);
-    });
-    out.sort((a,b)=>String(a.city).localeCompare(String(b.city))||String(a.name).localeCompare(String(b.name))||String(a.phone).localeCompare(String(b.phone)));
-    vendorRows=out; loaded=true;
-    window.azpLiveAllVendorRows=vendorRows.slice();
-    try{localStorage.setItem('azp_live_all_vendor_cache',JSON.stringify(vendorRows.slice(0,800)));}catch(e){}
-    redrawAllOpen();
-  }
-  function listenCollection(colName){
-    try{
-      onSnapshot(collection(db,colName),snap=>{
-        const arr=[]; snap.forEach(doc=>{ const r=normalizeVendor(doc.id,doc.data()||{},colName); if(r) arr.push(r); });
-        sources[colName]=arr; publish();
-      }, async err=>{
-        console.warn('AZP vendor live read failed for '+colName, err);
-        try{ const snap=await getDocs(collection(db,colName)); const arr=[]; snap.forEach(doc=>{ const r=normalizeVendor(doc.id,doc.data()||{},colName); if(r) arr.push(r); }); sources[colName]=arr; publish(); }catch(e){}
-      });
-    }catch(e){ console.warn('AZP vendor listen error '+colName,e); }
-  }
-  function loadCache(){
-    try{ const c=JSON.parse(localStorage.getItem('azp_live_all_vendor_cache')||'[]'); if(Array.isArray(c)&&c.length){ sources.cache=c; vendorRows=c; loaded=true; } }catch(e){}
-  }
-  function score(r,q){
-    const tq=tight(q), dq=digits(q); if(tq.length<2 && dq.length<3) return null;
-    const city=tight(r.city), name=tight(r.name), cat=tight(r.category), phone=digits(r.phone), hay=tight(r.search||[r.city,r.name,r.category,r.phone].join(' '));
-    let s=null;
-    if(dq && phone.includes(dq)) s=phone.startsWith(dq)?0:40;
-    if(tq && city.startsWith(tq)) s=Math.min(s??999,0);
-    if(tq && name.startsWith(tq)) s=Math.min(s??999,2);
-    if(tq && city.includes(tq)) s=Math.min(s??999,8);
-    if(tq && name.includes(tq)) s=Math.min(s??999,12);
-    if(tq && cat.includes(tq)) s=Math.min(s??999,26);
-    if(tq && hay.includes(tq)) s=Math.min(s??999,35);
-    return s;
-  }
-  function results(q){ return vendorRows.map(r=>({r,s:score(r,q)})).filter(x=>x.s!==null).sort((a,b)=>a.s-b.s||String(a.r.city).localeCompare(String(b.r.city))||String(a.r.name).localeCompare(String(b.r.name))).slice(0,10).map(x=>x.r); }
-  function hide(list){ if(list){list.classList.remove('show'); list.innerHTML='';} }
-  function cleanup(root){
-    (root||document).querySelectorAll('.azp-main-vendor-list,.azp-live-vendor-list,.azp-instant-vendor-list,.azp-fast-vendor-list,.azp-clean-vendor-list,.azp-safe-vendor-list,.azp-vendor-list,.azp-vendor-dropdown,.azp-uv-list,.azp-vendor-box,.azp-vendor-picker-panel,.azp-safe-vendor-status,.azp-uv-status,.azp-vendor-status,datalist[id^="azpVendorList_"]').forEach(n=>{try{n.remove();}catch(e){}});
-    IDS.forEach(id=>{const el=document.getElementById(id); if(el) el.removeAttribute('list');});
-  }
-  function pick(input,list,r){
-    input.value=[r.city,r.name,r.phone].filter(Boolean).join(' - ');
-    input.dataset.vendorPhone=r.phone; input.dataset.vendorCity=r.city; input.dataset.vendorName=r.name; input.dataset.vendorCategory=r.category;
-    input.dataset.azpVendorSelected='1'; input.dataset.azpVendorSelectedValue=input.value;
-    hide(list); input.blur();
-    input.dispatchEvent(new Event('input',{bubbles:true})); input.dispatchEvent(new Event('change',{bubbles:true}));
-    setTimeout(()=>hide(list),0); setTimeout(()=>hide(list),60);
-  }
-  function draw(input,list){
-    const q=input.value||'';
-    if(input.dataset.azpVendorSelected==='1' && input.dataset.azpVendorSelectedValue===q){ hide(list); return; }
-    input.dataset.azpVendorSelected='0';
-    if(tight(q).length<2 && digits(q).length<3){ hide(list); return; }
-    const found=results(q);
-    if(!loaded){ list.innerHTML='<div class="azp-live-all-vendor-loading">Vendor list loading...</div>'; list.classList.add('show'); return; }
-    if(!found.length){ list.innerHTML='<div class="azp-live-all-vendor-empty">No vendor found for this text. Please check city/vendor spelling in Execution Vendors.</div>'; list.classList.add('show'); return; }
-    list.innerHTML=found.map((r,i)=>`<button type="button" class="azp-live-all-vendor-item" data-i="${i}"><span class="azp-live-all-vendor-title">${esc(r.city||'Vendor')}${r.name?' - '+esc(r.name):''} - ${esc(r.phone)}</span><span class="azp-live-all-vendor-meta">${esc(r.category||'Vendor')} • Live ${esc(r.source||'Firebase')}</span></button>`).join('');
-    list.querySelectorAll('.azp-live-all-vendor-item').forEach((btn,i)=>{ ['pointerdown','mousedown','click','touchstart'].forEach(ev=>btn.addEventListener(ev,e=>{e.preventDefault(); e.stopPropagation(); pick(input,list,found[i]);},{passive:false})); });
-    list.classList.add('show');
-  }
-  function enhance(input){
-    if(!input) return;
-    input.__azpVendorSearchReady=true; input.__azpSafeVendorEnhanced=true; input.__azpUniversalVendorEnhanced=true; input.__azpCleanVendorFinal=true; input.__azpInstantVendorReady=true; input.__azpMainVendorBound=true;
-    input.setAttribute('type','text'); input.setAttribute('inputmode','search'); input.setAttribute('autocomplete','off'); input.removeAttribute('list'); input.placeholder='Type city / vendor name 🔎';
-    let wrap=input.closest('.azp-live-all-vendor-wrap');
-    if(!wrap){ wrap=document.createElement('div'); wrap.className='azp-live-all-vendor-wrap'; input.parentNode.insertBefore(wrap,input); wrap.appendChild(input); }
-    cleanup(wrap);
-    let list=wrap.querySelector('.azp-live-all-vendor-list');
-    if(!list){ list=document.createElement('div'); list.className='azp-live-all-vendor-list'; wrap.appendChild(list); }
-    if(input.__azpLiveAllBound) return;
-    input.__azpLiveAllBound=true;
-    const redraw=()=>draw(input,list);
-    input.addEventListener('focus',redraw); input.addEventListener('click',redraw);
-    input.addEventListener('input',()=>{ if(input.value!==input.dataset.azpVendorSelectedValue) input.dataset.azpVendorSelected='0'; redraw(); });
-    document.addEventListener('pointerdown',e=>{ if(!wrap.contains(e.target)) hide(list); },true);
-  }
-  function setup(){ cleanup(document); IDS.forEach(id=>enhance(document.getElementById(id))); }
-  function redrawAllOpen(){ document.querySelectorAll('.azp-live-all-vendor-wrap input').forEach(inp=>{ const list=inp.closest('.azp-live-all-vendor-wrap')?.querySelector('.azp-live-all-vendor-list'); if(list&&(document.activeElement===inp||list.classList.contains('show'))) draw(inp,list); }); }
-  loadCache();
-  ['azpExecutionRecords','vendors','azpVendors'].forEach(listenCollection);
-  document.addEventListener('DOMContentLoaded',setup); setup(); setTimeout(setup,100); setTimeout(setup,600); setTimeout(setup,1500);
-  new MutationObserver(()=>{ clearTimeout(window.__azpLiveAllSetupTimer); window.__azpLiveAllSetupTimer=setTimeout(setup,80); }).observe(document.documentElement,{childList:true,subtree:true});
-  setTimeout(()=>{ if(!loaded){ loaded=true; redrawAllOpen(); } },3500);
-})();
-</script>
 <!-- END AZP LIVE VENDOR ALL-COLLECTION OVERRIDE -->
 
 <style id="azp-revise-section-css">
@@ -12349,117 +11481,7 @@ import { getFirestore, collection, onSnapshot, getDocs } from 'https://www.gstat
 .azp-instant-vendor-empty{background:#fff7ed!important;border:1px solid #fed7aa!important;color:#9a3412!important;}
 .azp-clean-vendor-list,.azp-safe-vendor-list,.azp-vendor-list,.azp-vendor-dropdown,.azp-uv-list,.azp-vendor-box,.azp-vendor-picker-panel,.azp-fast-vendor-list:not(.azp-instant-vendor-list),.azp-safe-vendor-status,.azp-uv-status,.azp-vendor-status{display:none!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important;height:0!important;max-height:0!important;padding:0!important;margin:0!important;border:0!important;overflow:hidden!important;}
 </style>
-<script id="azp-instant-vendor-search-js">
-(function(){
-  if(window.__AZP_INSTANT_VENDOR_SEARCH_FINAL__) return;
-  window.__AZP_INSTANT_VENDOR_SEARCH_FINAL__ = true;
-  const IDS=['plan_vendor_1','plan_vendor_2','plan_vendor_3','agr_vendor_1','agr_vendor_2','agr_vendor_3','plan_fitter_contact','agr_fitter_contact'];
-  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const norm=v=>String(v||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
-  const tight=v=>String(v||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'');
-  const digits=v=>String(v||'').replace(/\D/g,'');
-  const isBadStatus=s=>{s=tight(s); return s.includes('inactive')||s.includes('blacklist')||s.includes('suspended');};
-  const isMechanic=c=>{const x=tight(c); return x.includes('acmechanic')||x.includes('mechanic')||x.includes('ac')||x.includes('aircondition')||x.includes('acfitter')||x.includes('acservice')||x.includes('electrician')||x.includes('electrical')||x.includes('electric');};
-  const collectArrays=()=>{
-    const arr=[];
-    ['azpUniversalVendorRows','azpSafeVendorRows','azpVendorRows','azpExecutionVendorRows','azpCleanVendorRows'].forEach(k=>{ if(Array.isArray(window[k])) arr.push(...window[k]); });
-    try{ const cached=JSON.parse(localStorage.getItem('azp_vendor_fast_cache')||'[]'); if(Array.isArray(cached)) arr.push(...cached); }catch(e){}
-    return arr;
-  };
-  function normalizeRow(r){
-    if(!r) return null;
-    const phone=String(r.phone||r.contact_number||r.contactNumber||r.mobile||r.whatsapp_number||r.whatsappNumber||r.vendor_mobile||r.contact||'').trim();
-    if(!phone) return null;
-    const city=String(r.city||r.vendor_city||r.vendorCity||r.district||r.location||r.area||r.service_area||'').trim();
-    const name=String(r.name||r.vendor_name||r.vendorName||r.contact_person||'').trim();
-    const category=String(r.category||r.vendor_category||r.vendorCategory||r.service_type||r.serviceType||r.service||r.vendor_type||'Vendor').trim();
-    const source=String(r.source||'Firebase').replace(/^Firebase\s+/,'Firebase ').trim();
-    if(isBadStatus(r.status||r.vendor_status||'')) return null;
-    return {phone,city,name,category,source};
-  }
-  function allRows(){
-    const seen=new Set(), out=[];
-    collectArrays().forEach(raw=>{ const r=normalizeRow(raw); if(!r) return; const key=digits(r.phone)+'|'+tight(r.city)+'|'+tight(r.name); if(seen.has(key)) return; seen.add(key); out.push(r); });
-    if(out.length){ try{ localStorage.setItem('azp_vendor_fast_cache',JSON.stringify(out.slice(0,250))); }catch(e){} }
-    return out;
-  }
-  function scoreRow(r,q){
-    const tq=tight(q), dq=digits(q); const words=norm(q).split(/\s+/).filter(Boolean);
-    const cityT=tight(r.city), nameT=tight(r.name), catT=tight(r.category), phoneD=digits(r.phone);
-    const hayT=tight([r.city,r.name,r.category,r.phone].join(' '));
-    const hayN=norm([r.city,r.name,r.category,r.phone].join(' '));
-    let match=false, score=1000;
-    if(dq && phoneD.includes(dq)){ match=true; score=Math.min(score, phoneD.startsWith(dq)?0:60); }
-    if(tq && cityT.startsWith(tq)){ match=true; score=Math.min(score,0); }
-    if(tq && nameT.startsWith(tq)){ match=true; score=Math.min(score,5); }
-    if(tq && cityT.includes(tq)){ match=true; score=Math.min(score,20); }
-    if(tq && nameT.includes(tq)){ match=true; score=Math.min(score,25); }
-    if(tq && catT.includes(tq)){ match=true; score=Math.min(score,40); }
-    if(words.length && words.every(w=>hayN.includes(w))){ match=true; score=Math.min(score,45); }
-    if(tq && hayT.includes(tq)){ match=true; score=Math.min(score,50); }
-    if(!match) return null;
-    if(String(r.source).toLowerCase().includes('firebase')) score-=2;
-    if(isMechanic(r.category)) score-=1;
-    return score;
-  }
-  function findRows(q){
-    q=String(q||'').trim(); const tq=tight(q), dq=digits(q);
-    if(tq.length<2 && dq.length<3) return [];
-    return allRows().map(r=>({r,score:scoreRow(r,q)})).filter(x=>x.score!==null).sort((a,b)=>a.score-b.score || String(a.city).localeCompare(String(b.city)) || String(a.name).localeCompare(String(b.name))).slice(0,8).map(x=>x.r);
-  }
-  function cleanup(root){
-    (root||document).querySelectorAll('.azp-clean-vendor-list,.azp-safe-vendor-list,.azp-vendor-list,.azp-vendor-dropdown,.azp-uv-list,.azp-vendor-box,.azp-vendor-picker-panel,.azp-fast-vendor-list:not(.azp-instant-vendor-list),.azp-safe-vendor-status,.azp-uv-status,.azp-vendor-status,datalist[id^="azpVendorList_"]').forEach(n=>{try{n.remove();}catch(e){}});
-    IDS.forEach(id=>{const el=document.getElementById(id); if(el) el.removeAttribute('list');});
-  }
-  function pick(input,list,r){
-    input.value=[r.city,r.name,r.phone].filter(Boolean).join(' - ');
-    input.dataset.vendorPhone=r.phone; input.dataset.vendorCity=r.city; input.dataset.vendorName=r.name; input.dataset.vendorCategory=r.category;
-    input.dataset.azpVendorSelected='1'; input.dataset.azpVendorSelectedValue=input.value;
-    list.classList.remove('show'); list.innerHTML='';
-    setTimeout(()=>{list.classList.remove('show'); list.innerHTML='';},0);
-    input.dispatchEvent(new Event('change',{bubbles:true}));
-  }
-  function enhance(input){
-    if(!input || input.__azpInstantVendorReady) return;
-    input.__azpInstantVendorReady=true;
-    input.__azpFastVendorReady=true; input.__azpVendorSearchReady=true; input.__azpSafeVendorEnhanced=true; input.__azpUniversalVendorEnhanced=true; input.__azpCleanVendorFinal=true;
-    input.setAttribute('type','text'); input.setAttribute('inputmode','search'); input.setAttribute('autocomplete','off'); input.removeAttribute('list');
-    input.placeholder='Type city / vendor / mechanic 🔎';
-    input.classList.add('azp-fast-vendor-input');
-    let wrap=input.closest('.azp-fast-vendor-wrap');
-    if(!wrap){ wrap=document.createElement('div'); wrap.className='azp-fast-vendor-wrap'; input.parentNode.insertBefore(wrap,input); wrap.appendChild(input); }
-    cleanup(wrap);
-    let list=wrap.querySelector('.azp-instant-vendor-list');
-    if(!list){ list=document.createElement('div'); list.className='azp-instant-vendor-list'; wrap.appendChild(list); }
-    let active=-1;
-    function draw(){
-      cleanup(document);
-      const q=input.value||''; active=-1;
-      if(input.dataset.azpVendorSelected==='1' && input.dataset.azpVendorSelectedValue===q){ list.classList.remove('show'); list.innerHTML=''; return; }
-      input.dataset.azpVendorSelected='0';
-      const rows=findRows(q);
-      const rowCount=allRows().length;
-      if(!String(q).trim() || (tight(q).length<2 && digits(q).length<3)){
-        list.classList.remove('show'); list.innerHTML=''; return;
-      }else if(!rowCount){
-        list.innerHTML='<div class="azp-instant-vendor-help">Vendor list loading... please type city/vendor name.</div>';
-      }else if(!rows.length){
-        list.innerHTML='<div class="azp-instant-vendor-empty">No matching vendor for this text. Try city first, e.g. <b>Bad</b>, <b>Keon</b>.</div>';
-      }else{
-        list.innerHTML=rows.map((r,i)=>`<button type="button" class="azp-instant-vendor-item" data-i="${i}"><span class="azp-instant-vendor-title">${esc(r.city||'Vendor')}${r.name?' - '+esc(r.name):''} - ${esc(r.phone)}</span><span class="azp-instant-vendor-meta">${esc(r.category||'Vendor')} • ${esc(r.source||'Firebase')}</span></button>`).join('');
-        list.querySelectorAll('.azp-instant-vendor-item').forEach((btn,i)=>{btn.addEventListener('mousedown',e=>{e.preventDefault();pick(input,list,rows[i]);});btn.addEventListener('click',e=>{e.preventDefault();pick(input,list,rows[i]);});});
-      }
-      list.classList.add('show');
-    }
-    input.addEventListener('focus',draw,{passive:true}); input.addEventListener('click',draw,{passive:true}); input.addEventListener('input',draw,{passive:true});
-    input.addEventListener('keydown',e=>{const opts=[...list.querySelectorAll('.azp-instant-vendor-item')]; if(e.key==='Escape') list.classList.remove('show'); if(e.key==='ArrowDown'){e.preventDefault();active=Math.min(active+1,opts.length-1);opts.forEach(o=>o.classList.remove('active'));opts[active]?.classList.add('active');} if(e.key==='ArrowUp'){e.preventDefault();active=Math.max(active-1,0);opts.forEach(o=>o.classList.remove('active'));opts[active]?.classList.add('active');} if(e.key==='Enter'&&active>=0){e.preventDefault();opts[active].dispatchEvent(new Event('mousedown',{bubbles:true}));}});
-    document.addEventListener('click',e=>{if(!wrap.contains(e.target)) list.classList.remove('show');},true);
-  }
-  function setup(){ cleanup(document); IDS.forEach(id=>enhance(document.getElementById(id))); }
-  document.addEventListener('DOMContentLoaded',setup); setup(); setTimeout(setup,100); setTimeout(setup,500); setTimeout(setup,1500);
-  new MutationObserver(()=>{clearTimeout(window.__azpInstantVendorSetupTimer); window.__azpInstantVendorSetupTimer=setTimeout(setup,80);}).observe(document.documentElement,{childList:true,subtree:true});
-})();
-</script>
+
 <!-- END AZP INSTANT VENDOR SEARCH FIX -->
 
 <!-- AZP LIVE-ONLY VENDOR SYNC PATCH - Firebase config untouched - 2026-07-10 -->
@@ -12476,95 +11498,7 @@ import { getFirestore, collection, onSnapshot, getDocs } from 'https://www.gstat
 .azp-live-vendor-empty{padding:10px 11px!important;border-radius:12px!important;background:#fff7ed!important;border:1px solid #fed7aa!important;color:#9a3412!important;font-size:12px!important;font-weight:800!important}
 .azp-live-vendor-loading{padding:10px 11px!important;border-radius:12px!important;background:#eff6ff!important;border:1px solid #bfdbfe!important;color:#1e3a8a!important;font-size:12px!important;font-weight:800!important}
 </style>
-<script type="module" id="azp-live-only-vendor-js">
-import { initializeApp, getApps, getApp } from 'https://www.gstatic.com/firebasejs/12.10.0/firebase-app.js';
-import { getFirestore, collection, onSnapshot, getDocs } from 'https://www.gstatic.com/firebasejs/12.10.0/firebase-firestore.js';
-(function(){
-  if(window.__AZP_LIVE_ONLY_VENDOR_SYNC_20260710__) return;
-  window.__AZP_LIVE_ONLY_VENDOR_SYNC_20260710__=true;
-  const firebaseConfig={apiKey:'AIzaSyC4I13JSUkhun5DgpgLlnyiimTzdPobT14',authDomain:'az-packers-quotation.firebaseapp.com',projectId:'az-packers-quotation',storageBucket:'az-packers-quotation.firebasestorage.app',messagingSenderId:'682004383688',appId:'1:682004383688:web:b795a19579dba9a612a2fd'};
-  const app=getApps().length?getApp():initializeApp(firebaseConfig);
-  const db=getFirestore(app);
-  const IDS=['plan_vendor_1','plan_vendor_2','plan_vendor_3','agr_vendor_1','agr_vendor_2','agr_vendor_3','plan_fitter_contact','agr_fitter_contact'];
-  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const norm=v=>String(v||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
-  const tight=v=>String(v||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'');
-  const digits=v=>String(v||'').replace(/\D/g,'');
-  let liveRows=[]; let loaded=false;
-  function goodStatus(s){ s=tight(s); return !(s.includes('inactive')||s.includes('blacklist')||s.includes('suspend')||s.includes('delete')||s.includes('removed')); }
-  function isVendorRaw(d){ return d && (d.module==='vendors'||d.collection==='vendors'||d.vendor_name||d.vendorName||d.vendor_city||d.vendorCity||d.contact_number||d.contactNumber||d.whatsapp_number||d.vendor_category||d.vendorCategory); }
-  function normalise(docId,d,source){
-    if(!isVendorRaw(d)) return null;
-    const phone=String(d.contact_number||d.contactNumber||d.mobile||d.phone||d.whatsapp_number||d.whatsappNumber||d.vendor_mobile||d.contact||'').trim();
-    if(!phone || digits(phone).length<7) return null;
-    if(!goodStatus(d.vendor_status||d.status||d.record_status||'')) return null;
-    const city=String(d.vendor_city||d.vendorCity||d.city||d.district||d.location||d.area||'').trim();
-    const name=String(d.vendor_name||d.vendorName||d.name||d.contact_person||'').trim();
-    const category=String(d.vendor_category||d.vendorCategory||d.service_type||d.serviceType||d.category||d.service||'Vendor').trim();
-    const text=[city,name,category,phone,d.service_area,d.remarks].join(' ');
-    return {id:docId,phone,city,name,category,source,text};
-  }
-  function replaceSource(source,snap){
-    const incoming=[]; snap.forEach(x=>{ const r=normalise(x.id,x.data()||{},source); if(r) incoming.push(r); });
-    liveRows=liveRows.filter(r=>r.source!==source).concat(incoming);
-    loaded=true;
-    window.azpLiveOnlyVendorRows=liveRows.slice();
-    renderAllOpen();
-  }
-  async function loadOnce(source){ try{ const snap=await getDocs(collection(db,source)); replaceSource(source,snap); }catch(e){ console.warn('AZP vendor load failed',source,e); loaded=true; } }
-  function listen(source){ try{ onSnapshot(collection(db,source),snap=>replaceSource(source,snap),err=>{console.warn('AZP vendor live failed',source,err); loadOnce(source);}); }catch(e){ loadOnce(source); } }
-  ['vendors','azpExecutionRecords'].forEach(listen);
-  function uniqueRows(){ const seen=new Set(), out=[]; liveRows.forEach(r=>{ const key=digits(r.phone)+'|'+tight(r.city)+'|'+tight(r.name); if(seen.has(key)) return; seen.add(key); out.push(r); }); return out; }
-  function score(r,q){
-    const tq=tight(q), dq=digits(q); if(!tq && !dq) return null;
-    const city=tight(r.city), name=tight(r.name), cat=tight(r.category), phone=digits(r.phone), hay=tight([r.city,r.name,r.category,r.phone].join(' '));
-    const words=norm(q).split(/\s+/).filter(Boolean); let m=false, s=999;
-    if(dq && phone.includes(dq)){m=true; s=Math.min(s,phone.startsWith(dq)?0:50)}
-    if(tq && city.startsWith(tq)){m=true; s=Math.min(s,0)}
-    if(tq && name.startsWith(tq)){m=true; s=Math.min(s,4)}
-    if(tq && city.includes(tq)){m=true; s=Math.min(s,15)}
-    if(tq && name.includes(tq)){m=true; s=Math.min(s,18)}
-    if(tq && cat.includes(tq)){m=true; s=Math.min(s,35)}
-    if(tq && hay.includes(tq)){m=true; s=Math.min(s,45)}
-    if(words.length && words.every(w=>norm([r.city,r.name,r.category,r.phone].join(' ')).includes(w))){m=true; s=Math.min(s,40)}
-    if(!m) return null; return s;
-  }
-  function results(q){ q=String(q||'').trim(); if(tight(q).length<2 && digits(q).length<3) return []; return uniqueRows().map(r=>({r,s:score(r,q)})).filter(x=>x.s!==null).sort((a,b)=>a.s-b.s || String(a.r.city).localeCompare(String(b.r.city)) || String(a.r.name).localeCompare(String(b.r.name))).slice(0,8).map(x=>x.r); }
-  function removeOld(root){ (root||document).querySelectorAll('.azp-instant-vendor-list,.azp-fast-vendor-list,.azp-clean-vendor-list,.azp-safe-vendor-list,.azp-vendor-list,.azp-vendor-dropdown,.azp-uv-list,.azp-vendor-box,.azp-vendor-picker-panel,.azp-safe-vendor-status,.azp-uv-status,.azp-vendor-status,datalist[id^="azpVendorList_"]').forEach(n=>{ try{n.remove();}catch(e){} }); IDS.forEach(id=>{ const el=document.getElementById(id); if(el) el.removeAttribute('list'); }); }
-  function hide(list){ if(list){ list.classList.remove('show'); list.innerHTML=''; } }
-  function pick(input,list,r){ input.value=[r.city,r.name,r.phone].filter(Boolean).join(' - '); input.dataset.vendorPhone=r.phone; input.dataset.vendorCity=r.city; input.dataset.vendorName=r.name; input.dataset.vendorCategory=r.category; input.dataset.azpVendorSelected='1'; input.dataset.azpVendorSelectedValue=input.value; hide(list); input.dispatchEvent(new Event('input',{bubbles:true})); input.dispatchEvent(new Event('change',{bubbles:true})); setTimeout(()=>hide(list),0); setTimeout(()=>hide(list),40); }
-  function draw(input,list){
-    removeOld(document);
-    const q=input.value||'';
-    if(input.dataset.azpVendorSelected==='1' && input.dataset.azpVendorSelectedValue===q){ hide(list); return; }
-    input.dataset.azpVendorSelected='0';
-    if(tight(q).length<2 && digits(q).length<3){ hide(list); return; }
-    const rows=results(q);
-    if(!loaded){ list.innerHTML='<div class="azp-live-vendor-loading">Vendor list loading...</div>'; list.classList.add('show'); return; }
-    if(!rows.length){ list.innerHTML='<div class="azp-live-vendor-empty">No matching live vendor. Add/Edit vendor in Execution Vendors section, then search city/name.</div>'; list.classList.add('show'); return; }
-    list.innerHTML=rows.map((r,i)=>`<button type="button" class="azp-live-vendor-item" data-i="${i}"><span class="azp-live-vendor-title">${esc(r.city||'Vendor')}${r.name?' - '+esc(r.name):''} - ${esc(r.phone)}</span><span class="azp-live-vendor-meta">${esc(r.category||'Vendor')} • Live Firebase</span></button>`).join('');
-    list.querySelectorAll('.azp-live-vendor-item').forEach((btn,i)=>{ btn.addEventListener('pointerdown',e=>{e.preventDefault(); pick(input,list,rows[i]);},{passive:false}); btn.addEventListener('mousedown',e=>{e.preventDefault(); pick(input,list,rows[i]);}); btn.addEventListener('click',e=>{e.preventDefault(); pick(input,list,rows[i]);}); });
-    list.classList.add('show');
-  }
-  function enhance(input){
-    if(!input) return;
-    input.__azpInstantVendorReady=true; input.__azpFastVendorReady=true; input.__azpVendorSearchReady=true; input.__azpSafeVendorEnhanced=true; input.__azpUniversalVendorEnhanced=true; input.__azpCleanVendorFinal=true;
-    input.setAttribute('type','text'); input.setAttribute('inputmode','search'); input.setAttribute('autocomplete','off'); input.removeAttribute('list'); input.placeholder='Type city / vendor name 🔎'; input.classList.add('azp-live-vendor-input');
-    let wrap=input.closest('.azp-live-vendor-wrap'); if(!wrap){ wrap=document.createElement('div'); wrap.className='azp-live-vendor-wrap'; input.parentNode.insertBefore(wrap,input); wrap.appendChild(input); }
-    removeOld(wrap); let list=wrap.querySelector('.azp-live-vendor-list'); if(!list){ list=document.createElement('div'); list.className='azp-live-vendor-list'; wrap.appendChild(list); }
-    if(input.__azpLiveOnlyBound) return; input.__azpLiveOnlyBound=true;
-    let active=-1;
-    const redraw=()=>{ active=-1; draw(input,list); };
-    input.addEventListener('focus',redraw); input.addEventListener('click',redraw); input.addEventListener('input',()=>{ if(input.value!==input.dataset.azpVendorSelectedValue) input.dataset.azpVendorSelected='0'; redraw(); });
-    input.addEventListener('keydown',e=>{ const opts=[...list.querySelectorAll('.azp-live-vendor-item')]; if(e.key==='Escape') hide(list); if(e.key==='ArrowDown'){e.preventDefault(); active=Math.min(active+1,opts.length-1); opts.forEach(o=>o.classList.remove('active')); opts[active]?.classList.add('active');} if(e.key==='ArrowUp'){e.preventDefault(); active=Math.max(active-1,0); opts.forEach(o=>o.classList.remove('active')); opts[active]?.classList.add('active');} if(e.key==='Enter'&&active>=0){e.preventDefault(); opts[active].dispatchEvent(new Event('mousedown',{bubbles:true}));} });
-    document.addEventListener('pointerdown',e=>{ if(!wrap.contains(e.target)) hide(list); },true);
-  }
-  function setup(){ removeOld(document); IDS.forEach(id=>enhance(document.getElementById(id))); }
-  function renderAllOpen(){ document.querySelectorAll('.azp-live-vendor-input').forEach(inp=>{ const list=inp.closest('.azp-live-vendor-wrap')?.querySelector('.azp-live-vendor-list'); if(list && (document.activeElement===inp || list.classList.contains('show'))) draw(inp,list); }); }
-  document.addEventListener('DOMContentLoaded',setup); setup(); setTimeout(setup,100); setTimeout(setup,600); setTimeout(setup,1500);
-  new MutationObserver(()=>{ clearTimeout(window.__azpLiveOnlySetupTimer); window.__azpLiveOnlySetupTimer=setTimeout(setup,80); }).observe(document.documentElement,{childList:true,subtree:true});
-})();
-</script>
+
 <!-- END AZP LIVE-ONLY VENDOR SYNC PATCH -->
 
 <!-- AZP MAIN-COLLECTION LIVE VENDOR FINAL FIX: no loading stuck, add/delete reflects from Execution Vendors -->
@@ -12625,7 +11559,26 @@ import { getFirestore, collection, onSnapshot, getDocs, query, where } from 'htt
   function hide(list){ if(list){list.classList.remove('show');list.innerHTML='';} }
   function pick(input,list,r){ input.value=[r.city,r.name,r.phone].filter(Boolean).join(' - '); input.dataset.vendorPhone=r.phone; input.dataset.vendorCity=r.city; input.dataset.vendorName=r.name; input.dataset.vendorCategory=r.category; input.dataset.azpVendorSelected='1'; input.dataset.azpVendorSelectedValue=input.value; hide(list); input.blur(); input.dispatchEvent(new Event('input',{bubbles:true})); input.dispatchEvent(new Event('change',{bubbles:true})); setTimeout(()=>hide(list),0); }
   function draw(input,list){ const q=input.value||''; if(input.dataset.azpVendorSelected==='1'&&input.dataset.azpVendorSelectedValue===q){hide(list);return;} input.dataset.azpVendorSelected='0'; if(tight(q).length<2&&digits(q).length<3){hide(list);return;} const found=results(q); if(!loaded){ list.innerHTML='<div class="azp-main-vendor-empty">Loading once... please wait 1 second.</div>'; list.classList.add('show'); return; } if(!found.length){ list.innerHTML='<div class="azp-main-vendor-empty">No live vendor found. Please check vendor city/name in Execution Vendors.</div>'; list.classList.add('show'); return; } list.innerHTML=found.map((r,i)=>`<button type="button" class="azp-main-vendor-item" data-i="${i}"><span class="azp-main-vendor-title">${esc(r.city||'Vendor')}${r.name?' - '+esc(r.name):''} - ${esc(r.phone)}</span><span class="azp-main-vendor-meta">${esc(r.category||'Vendor')} • Execution Vendors Live</span></button>`).join(''); list.querySelectorAll('.azp-main-vendor-item').forEach((btn,i)=>{ ['pointerdown','mousedown','click'].forEach(ev=>btn.addEventListener(ev,e=>{e.preventDefault();pick(input,list,found[i]);},{passive:false}));}); list.classList.add('show'); }
-  function enhance(input){ if(!input) return; input.__azpInstantVendorReady=true; input.__azpFastVendorReady=true; input.__azpVendorSearchReady=true; input.__azpSafeVendorEnhanced=true; input.__azpUniversalVendorEnhanced=true; input.__azpCleanVendorFinal=true; input.setAttribute('type','text'); input.setAttribute('inputmode','search'); input.setAttribute('autocomplete','off'); input.removeAttribute('list'); input.placeholder='Type city / vendor name 🔎'; let wrap=input.closest('.azp-main-vendor-wrap'); if(!wrap){wrap=document.createElement('div');wrap.className='azp-main-vendor-wrap';input.parentNode.insertBefore(wrap,input);wrap.appendChild(input);} removeOld(wrap); let list=wrap.querySelector('.azp-main-vendor-list'); if(!list){list=document.createElement('div');list.className='azp-main-vendor-list';wrap.appendChild(list);} if(input.__azpMainVendorBound) return; input.__azpMainVendorBound=true; const redraw=()=>draw(input,list); input.addEventListener('focus',redraw); input.addEventListener('click',redraw); input.addEventListener('input',()=>{if(input.value!==input.dataset.azpVendorSelectedValue)input.dataset.azpVendorSelected='0'; redraw();}); document.addEventListener('pointerdown',e=>{if(!wrap.contains(e.target))hide(list);},true); }
+  function enhance(input){ if(!input) return; input.__azpInstantVendorReady=true; input.__azpFastVendorReady=true; input.__azpVendorSearchReady=true; input.__azpSafeVendorEnhanced=true; input.__azpUniversalVendorEnhanced=true; input.__azpCleanVendorFinal=true; input.setAttribute('type','text'); input.setAttribute('inputmode','search'); input.setAttribute('autocomplete','off'); input.removeAttribute('list'); input.placeholder='Type city / vendor name 🔎'; let wrap=input.closest('.azp-main-vendor-wrap'); if(!wrap){wrap=document.createElement('div');wrap.className='azp-main-vendor-wrap';input.parentNode.insertBefore(wrap,input);wrap.appendChild(input);} removeOld(wrap); let list=wrap.querySelector('.azp-main-vendor-list'); if(!list){list=document.createElement('div');list.className='azp-main-vendor-list';wrap.appendChild(list);} if(input.__azpMainVendorBound) return; input.__azpMainVendorBound=true;
+    input.addEventListener('keydown', event => {
+      if (!list.classList.contains('show') || event.isComposing) return;
+      const options = Array.from(list.querySelectorAll('.azp-main-vendor-item'));
+      const selected = options.findIndex(button => button.classList.contains('active'));
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        hide(list);
+      } else if (event.key === 'Enter' && selected >= 0) {
+        event.preventDefault();
+        options[selected].click();
+      } else if (options.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+        event.preventDefault();
+        const next = event.key === 'ArrowDown' ? (selected + 1) % options.length
+          : (selected <= 0 ? options.length - 1 : selected - 1);
+        options.forEach((button, i) => button.classList.toggle('active', i === next));
+        options[next].scrollIntoView({block:'nearest'});
+      }
+    });
+    const redraw=()=>draw(input,list); input.addEventListener('focus',redraw); input.addEventListener('click',redraw); input.addEventListener('input',()=>{if(input.value!==input.dataset.azpVendorSelectedValue)input.dataset.azpVendorSelected='0'; redraw();}); document.addEventListener('pointerdown',e=>{if(!wrap.contains(e.target))hide(list);},true); }
   function setup(){ removeOld(document); IDS.forEach(id=>enhance(document.getElementById(id))); }
   function redrawOpen(){ document.querySelectorAll('.azp-main-vendor-wrap input').forEach(inp=>{const list=inp.closest('.azp-main-vendor-wrap')?.querySelector('.azp-main-vendor-list'); if(list&&(document.activeElement===inp||list.classList.contains('show'))) draw(inp,list);}); }
   document.addEventListener('DOMContentLoaded',setup); setup(); setTimeout(setup,100); setTimeout(setup,700); setTimeout(setup,1600); new MutationObserver(()=>{clearTimeout(window.__azpMainVendorSetup);window.__azpMainVendorSetup=setTimeout(setup,80);}).observe(document.documentElement,{childList:true,subtree:true});
