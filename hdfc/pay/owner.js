@@ -1,5 +1,5 @@
-import {store,prepareOffice,login,logout} from './session.js';
-import {validNo,names,rupees,paise,due} from './ledger.js';
+import {upgrades,store,prepareOffice,login,logout} from './session.js';
+import {legacyNo,validNo,names,rupees,paise,due} from './ledger.js';
 import {panel,start,action,add,download} from './receipt.js';
 const number=location.hash.slice(1);
 let actor,ttl;
@@ -7,10 +7,34 @@ function input(title,type='text'){
   const label=add('label',title), el=add('input','');
   label.htmlFor=el.id='f'+panel.children.length;el.type=type;el.autocomplete='off';return el;
 }
+async function reviewOld() {
+  const review=await upgrades.inspect(number);
+  if(review.existing)return refresh();
+  const {q,total,advance}=review;
+  start('Review unpaid quotation',number);
+  add('h2',q.customer_name);
+  add('p',[q.from_location,q.to_location].filter(Boolean).join(' → '));
+  add('p','Total '+rupees(total)+' · Original advance '+rupees(advance));
+  const target=Math.floor((9*total+5)/10);
+  add('p','At loading '+rupees(target-advance)+' · Final balance '+rupees(total-target));
+  add('p','Only proceed if the customer agrees to these terms. An earlier PDF can still accept payments. Replace it with the new PDF. No message will be sent.','notice');
+  const ok=input('I checked bank credits, cash, pending transfers and Sales. No payment has been made for this quotation.','checkbox');
+  action('Enable instalment QR',async()=>{
+    if(!ok.checked)throw Error('Check for previous payments before continuing.');
+    if(!confirm('Enable instalments on '+number+' with advance '+rupees(advance)+'? This locks the quotation terms.'))return;
+    await upgrades.activate(review,actor,true);
+    await refresh();
+  });
+  action('Sign out',async()=>{clearTimeout(ttl);await logout();location.reload()},'muted');
+}
 async function refresh(){
   const b=await store.get(number);
   if(!b||b.number!==number)throw Error('Review the quotation number.');
-  const id='HP'+number,q=await store.read('quotations',id);
+  const id='HP'+number,q=await store.read('quotations',b.sourceId||id);
+  if(legacyNo(number)){
+    if(!b.sourceId||!q?.hdfcPlan||q.quotation_number!==number)throw Error('Check the original quotation.');
+    await upgrades.checkSales(number);
+  }
   const sale=b.paid?await store.read('salesBills',id):null;
   if(b.paid&&(!sale||sale.received_amount!==b.paid/100))throw Error('Reload to verify Sales.');
   const rows=await Promise.all((sale?.receipt_stages||[]).map(i=>store.read('salesBills',id,'moneyReceipts',String(i))));
@@ -45,9 +69,9 @@ async function refresh(){
     rows.forEach((r,i)=>action((r.stage===3?'Paid in Full':names[r.stage])+' · '+rupees(r.amount)+' · PDF',()=>download(number,rows.slice(0,i+1),q.customer_name),'muted'));
     if(b.stage===4)add('small','The final bill is saved under Sales History · '+id+'.');
   }
-  action('Download original quotation',async()=>{
+  action(legacyNo(number)?'Download updated quotation PDF':'Download original quotation',async()=>{
     const {renderOriginal}=await import('./original.js');
-    await renderOriginal({...q,__backendId:id,items:q.items||JSON.parse(q.items_json||'[]')});
+    await renderOriginal({...q,__backendId:b.sourceId||id,items:q.items||JSON.parse(q.items_json||'[]')});
   },'muted');
   action('Show original quotation QR',async()=>{
     const {paymentOrigin}=await import('./session.js');
@@ -67,7 +91,8 @@ async function init(){
   action('Continue with Google',async()=>{
     actor=await login();clearTimeout(ttl);
     ttl=setTimeout(()=>{start('Session ended');logout().finally(()=>location.reload())},14*60000);
-    try{await refresh()}catch(e){await logout();throw Error('Access unavailable. Check the owner account, quotation and connection.')}
+    try{if(legacyNo(number))await reviewOld();else await refresh()}
+    catch(e){await logout();throw Error(e.code?'Check the owner account and connection.':e.message)}
   });
 }
 window.addEventListener('hashchange',()=>location.reload());

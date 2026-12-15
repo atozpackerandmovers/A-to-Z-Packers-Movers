@@ -1,5 +1,5 @@
 import {store,issuer,paymentOrigin} from './session.js';
-import {validNo,plan} from './ledger.js';
+import {legacyNo,validNo,plan} from './ledger.js';
 const ticket=new Map();
 export async function save(q) {
   plan(q);
@@ -9,7 +9,11 @@ export async function save(q) {
 }
 export async function qr(q) {
   const n=q.quotation_number;
-  if(!validNo(n)||!q.hdfcPlan||q.__backendId!=='HP'+n)throw Error('Save the quotation to issue its QR first.');
+  if(!validNo(n)||!q.hdfcPlan||(!legacyNo(n)&&q.__backendId!=='HP'+n))throw Error('Save the quotation to issue its QR first.');
+  if(legacyNo(n)){
+    const b=await store.get(n);
+    if(!b?.sourceId||b.sourceId!==q.__backendId)throw Error('Open this quotation from Sales.');
+  }
   let key=ticket.get(n);
   if(!key){
     await issuer();

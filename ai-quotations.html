@@ -2117,6 +2117,10 @@ function formatCurrency(amount) {
       if(pdfQuote?.internalPilot || pdfQuote?.quotation_number==='AZP261215-093000-001'){
         showToast('Open the internal pilot in Sales for the test PDF.', 'error');return false;
       }
+      if(pdfQuote?.hdfcPlan && /^AZP[0-9]{6}-[0-9]{6}-[0-9]{3}$/.test(pdfQuote.quotation_number)){
+        openHdfcSale(pdfQuote.quotation_number);
+        return false;
+      }
       if(pdfQuote?.hdfcPlan && !pdfQuote.__backendId){
         showToast('Use Generate & Save PDF to issue the quotation and payment QR.', 'error');return false;
       }
@@ -2685,6 +2689,8 @@ function formatCurrency(amount) {
               <p class="text-sm font-medium text-amber-600 mt-1">${typeof q.total_amount === 'number' ? formatCurrency(q.total_amount) : (q.total_amount || '')}</p>
             </div>
             <div class="azp-history-action-row">
+              ${/^AZP[0-9]{6}-[0-9]{6}-[0-9]{3}$/.test(q.quotation_number) && q.quotation_number!=='AZP261215-093000-001' && !q.internalPilot && !q.isRevision && !q.originalQuotationId ?
+                `<button type="button" onclick="openHdfcSale('${q.quotation_number}')" class="px-3 py-2 rounded-lg bg-emerald-700 text-white text-sm">${q.hdfcPlan?'QR / Receipts':'Enable QR'}</button>` : ''}
               <button onclick="viewQuotation('${quoteId}')" class="px-3 py-1.5 bg-gray-100 text-gray-700 rounded-lg text-sm hover:bg-gray-200 transition-all">View</button>
               <button onclick="editQuotation('${quoteId}')" class="px-3 py-1.5 bg-blue-50 text-blue-600 rounded-lg text-sm hover:bg-blue-100 transition-all">Edit</button>
               <button onclick="convertQuotationToSale('${quoteId}')" class="px-3 py-1.5 bg-emerald-50 text-emerald-700 rounded-lg text-sm hover:bg-emerald-100 transition-all">Convert<br>to Sale</button>
@@ -3557,13 +3563,13 @@ function formatCurrency(amount) {
     }
 
     function openHdfcSale(n) {
-      if(!/^AZP[0-9]{6}-[0-9]{6}-[0-9]{4}$/.test(n))return showToast('Select a saved HDFC instalment quotation.', 'error');
+      if(n==='AZP261215-093000-001'||!/^AZP[0-9]{6}-[0-9]{6}-[0-9]{3,4}$/.test(n))return showToast('Select a saved HDFC instalment quotation.', 'error');
       window.open('/hdfc/pay/sales.html#'+n,'_blank','noopener,noreferrer');
     }
     function refreshHdfcSales(){
       const list=document.getElementById('hp-number'); if(!list)return;
       const prev=list.value;
-      const records=quotations.filter(q=>q.hdfcPlan && !q.internalPilot && q.__backendId==='HP'+q.quotation_number).sort((a,b)=>a.quotation_number.localeCompare(b.quotation_number));
+      const records=quotations.filter(q=>q.hdfcPlan && !q.internalPilot && (q.__backendId==='HP'+q.quotation_number || /^AZP[0-9]{6}-[0-9]{6}-[0-9]{3}$/.test(q.quotation_number))).sort((a,b)=>a.quotation_number.localeCompare(b.quotation_number));
       list.replaceChildren(new Option('Select quotation',''),...records.reverse().map(q=>new Option(q.quotation_number+' · '+q.customer_name+' · '+formatCurrency(q.total_amount),q.quotation_number)));
       if(prev)list.value=prev;
     }
@@ -3600,7 +3606,7 @@ function formatCurrency(amount) {
               </div>
               <div class="flex flex-col gap-2">
                 <button onclick="viewSaleBill('${saleId}')" class="px-3 py-1.5 bg-gray-100 text-gray-700 rounded-lg text-sm hover:bg-gray-200 transition-all">View</button>
-                ${s.hdfcPlan && /^AZP[0-9]{6}-[0-9]{6}-[0-9]{4}$/.test(s.linked_quotation_no) ?
+                ${s.hdfcPlan && /^AZP[0-9]{6}-[0-9]{6}-[0-9]{3,4}$/.test(s.linked_quotation_no) ?
                   `<button type="button" class="px-3 py-2 bg-emerald-700 text-white rounded-lg" onclick="openHdfcSale('${s.linked_quotation_no}')">Money Receipt · ${s.receipt_stages?.length||0} PDF</button>` : `                <button onclick="reuseSaleBill('${saleId}')" class="px-3 py-1.5 bg-blue-50 text-blue-600 rounded-lg text-sm hover:bg-blue-100 transition-all">Reuse</button>`}
               </div>
             </div>
