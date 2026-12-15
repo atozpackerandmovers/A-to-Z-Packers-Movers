@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const {ledger, plan, projection} = require('../hdfc/pay/ledger.js');
+const {currentBill} = require('../hdfc/pay/driver-bill.js');
 const schedule = require('../hdfc/pay/schedule.js');
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const number = 'AZP261216-100000-1234';
@@ -35,12 +36,17 @@ for (const [paymentPlan, stages, amounts] of [
   const {store, records, post}=fixture();
   const {key,id}=await store.issue({...sample,paymentPlan},'test');
   const due=()=>records.get('azpDue/'+key);
+  const driverView=()=>currentBill({...records.get('azpTickets/'+number),plan:paymentPlan},due());
   assert.equal(records.get('azpTickets/'+number).paymentPlan,paymentPlan);
   assert.equal(records.get('quotations/'+id).paymentPlan,paymentPlan);
   for(const [i,stage] of stages.entries()){
     assert.equal(due().stage,stage);
     assert.equal(due().due,amounts[i]);
+    assert.equal(driverView().due,amounts[i]);
     assert.equal(await post(stage,amounts[i]),'posted');
+    const bill=records.get('salesBills/'+id);
+    assert.equal(driverView().remaining,Math.round(bill.balance_due*100));
+    assert.equal(driverView().paid,Math.round(bill.received_amount*100));
     assert.equal(await post(stage,amounts[i]),'duplicate');
     assert.equal(records.get('salesBills/'+id+'/moneyReceipts/'+stage).amount,amounts[i]);
   }

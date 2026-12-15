@@ -4575,6 +4575,12 @@ function formatCurrency(amount) {
       renderPlanningSourceList();
       previewPlanningSheet();
       setTimeout(() => downloadPlanningSheetPDF(), 350);
+      // Do not put the ticket or payment URL into the shared planning record.
+      if (savedPlanningId && data.linked_quotation_no && data.driver_name) {
+        import('/hdfc/pay/driver-assignment.js')
+          .then(m=>m.assignDriverQr(savedPlanningId,data))
+          .catch(()=>showToast('Planning saved. Driver QR unavailable. Check the linked quote, driver and issuing device.','error'));
+      }
       if (savedPlanningId && typeof window.azpPlanningSmsIntegration === 'function') {
         await window.azpPlanningSmsIntegration({
           planningId: savedPlanningId,

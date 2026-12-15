@@ -31,3 +31,7 @@ export const logout=()=>signOut(office);
 
 import {legacyStore} from './legacy.js';
 export const upgrades=legacyStore(db,api);
+
+export function writeDriverGrant(number,data){
+  return api.setDoc(api.doc(db,'azpTickets',number,'driver','current'),data);
+}

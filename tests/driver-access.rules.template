@@ -1,0 +1,33 @@
+    // Review only. Insert within /databases/{database}/documents, alongside the existing
+    // ticket rules. Replace false with the approved password UID and exact driver name
+    // pairs in the private configuration before deployment. No anonymous or list access.
+    // Driver access is a single read-only grant under the protected quotation ticket.
+    match /azpTickets/{n}/driver/{slot} {
+      function correctDriver(name) {
+        return request.auth != null && request.auth.token.firebase.sign_in_provider=='password' && (
+          false
+        );
+      }
+      function current(g) {
+        let p=get(/databases/$(database)/documents/planningSheets/$(g.sheet)).data;
+        return slot=='current' && enabledNo(n) && n==g.number && p.planning_no==g.planning
+          && p.driver_name==g.driver && p.linked_quotation_no==n && p.linked_backend_id==g.source
+          && p.customer_name==g.customer && p.total_price==g.total/100.0
+          && !p.get('status','').lower().matches('.*(cancel|deleted|void).*');
+      }
+      function canAssign(g) {
+        let t=get(ticket(n)).data;
+        let b=get(book(n)).data;
+        let q=get(source(b.get('sourceId','HP'+n))).data;
+        return (owner() || (issuer() && t.issuer==request.auth.uid))
+          && g.keys().hasOnly(['number','sheet','planning','driver','customer','source','key','total','advance','plan'])
+          && g.sheet is string && g.sheet.matches('[A-Za-z0-9_-]{1,150}') && g.planning is string
+          && g.driver is string && g.driver.lower().matches('^(driver |drv )?(mahesh|ajay|somnath)$')
+          && g.source==b.get('sourceId','HP'+n) && q.hdfcPlan==true && q.quotation_number==n
+          && g.customer==q.customer_name && t.number==n && g.key==t.key && b.key==t.key
+          && g.plan==t.get('paymentPlan','90_10') && g.total==t.total && g.advance==t.advance
+          && current(g);
+      }
+      allow create,update: if request.auth!=null && canAssign(request.resource.data);
+      allow get: if correctDriver(resource.data.driver) && current(resource.data);
+    }

@@ -212,7 +212,9 @@
   <script defer src="repair-entry.js?v=20260928-1"></script>
   <script defer src="vehicle-documents.js?v=20260928-1"></script>
   <script defer src="vehicle-documents-store.js?v=20260928-1"></script>
+  <script defer src="/hdfc/qr.js"></script>
   <script type="module">
+    import {assigned, showBill} from '/hdfc/pay/driver-bill.js';
     import { initializeApp, getApps, getApp } from 'https://www.gstatic.com/firebasejs/12.10.0/firebase-app.js';
     import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot, getDocs, runTransaction, serverTimestamp, query, where, writeBatch } from 'https://www.gstatic.com/firebasejs/12.10.0/firebase-firestore.js';
     import { getDatabase, ref as rtdbRef, onValue } from 'https://www.gstatic.com/firebasejs/12.10.0/firebase-database.js';
@@ -237,6 +239,7 @@
       'Driver must check vehicle documents, fuel, tyre, meter and repair issue before start.'
     ];
     const AZP_STAFF_CACHE_KEY='azp_staff_portal_live_cache_v1';
+    const billListeners=[];
     let all=[],executionRows=[],planningRows=[],currentUser=null,currentTab='dashboard',unsub=null, feedbackDraft=null;
     try{
       const cached=JSON.parse(localStorage.getItem(AZP_STAFF_CACHE_KEY)||'null');
@@ -848,7 +851,7 @@
       currentTab=currentTab||'dashboard';buildNav();render();
       return true;
     }
-    window.logout=async()=>{localStorage.removeItem('azp_staff_login');try{await firebaseSignOut(prodAuth)}catch(_){}location.reload();};
+    window.logout=async()=>{clearBillView();localStorage.removeItem('azp_staff_login');try{await firebaseSignOut(prodAuth)}catch(_){}location.reload();};
     let navRole=null;
     window.switchTab=t=>{
       if(t===currentTab||!allowedTabs().some(([key])=>key===t))return;
@@ -913,7 +916,7 @@
       bottom.innerHTML = bottomRows.length ? `<div class="azp-notification-scroll ${bottomTone}"><div class="marq">${bottomRows.map(r=>`📢 ${esc(r.title||'Notice')}: ${esc(r.message||r.remarks||'')}`).join(' &nbsp;&nbsp; | &nbsp;&nbsp; ')}</div></div>` : '';
     }
 
-    function render(updateHeader=true){ if(!currentUser)return; if(currentUser.role!=='Admin Preview' && isSuspendedUser(currentUser)){ showSuspendedScreen(currentUser); return; } if(updateHeader){ document.getElementById('staffTitle').textContent=`${currentUser.name} — ${currentUser.role}`; document.getElementById('accessNote').textContent=currentUser.role==='Admin Preview'?'Admin preview can see all staff branch records.':'This device shows only assigned/related records for this staff.'; const jobs=myJobs(),bl=latestLevelRecord(currentUser),sum=staffAttendanceSummary();
+    function render(updateHeader=true){ clearBillView(); if(!currentUser)return; if(currentUser.role!=='Admin Preview' && isSuspendedUser(currentUser)){ showSuspendedScreen(currentUser); return; } if(updateHeader){ document.getElementById('staffTitle').textContent=`${currentUser.name} — ${currentUser.role}`; document.getElementById('accessNote').textContent=currentUser.role==='Admin Preview'?'Admin preview can see all staff branch records.':'This device shows only assigned/related records for this staff.'; const jobs=myJobs(),bl=latestLevelRecord(currentUser),sum=staffAttendanceSummary();
       // Home Pending ₹ = customer/job pending amount only. Salary amount is shown only in Salary section.
       const jobPendingTotal=totalMyJobPendingAmount();
       document.getElementById('statPresentLabel').textContent='Present · '+today().slice(0,7);
@@ -2081,7 +2084,52 @@
     };
     function extra(){formBlock('extraWork','Extra Worker / Extra Work',['date','Date','date'],['job_id','Job ID','text'],['extra_type','Extra Type','select',['Extra Worker','Extra Floor','Extra Items','Night Work','Long Carry','Other']],['amount','Claim Amount ₹','number'],['approved_status','Approval Status','select',['Pending','Approved','Rejected']],['remarks','Details','textarea']);}
     function uniform(){formBlock('uniform','Uniform Status',['date','Date','date'],['uniform_status','Uniform','select',['Present With Uniform','Present Without Uniform','Uniform Issued','Uniform Damaged','Need New Uniform']],['remarks','Remarks','textarea']);}
-    function bill(){ const jobs=myJobs(); const pays=myRecords('payments'); document.getElementById('content').innerHTML=`<div class="card p-5"><h3 class="font-black text-xl mb-3">Bill & Customer Payment</h3>${jobs.map(j=>{ const pending=jobPendingAmount(j); const paid=jobPaymentPaid(j); return `<div class="border rounded-2xl p-3 mb-3 ${paid?'bg-emerald-50 border-emerald-200':'bg-white'}"><div class="flex items-start justify-between gap-2"><b>${esc(j.customer_name)}</b>${paid?'<span class="chip bg-emerald-100 text-emerald-800">✅ Payment Paid</span>':'<span class="chip bg-orange-100 text-orange-900">Pending</span>'}</div><p class="text-sm text-slate-500 mt-1">Total ${money(j.total_amount)} | Advance ${money(j.advance_received)} | Loading ${money(j.loading_payment)} | Unloading ${money(j.unloading_payment)}</p><p class="mt-2 chip ${paid?'bg-emerald-100 text-emerald-900':'bg-orange-100 text-orange-900'}">${paid?'Pending ₹0':'Pending '+money(pending)}</p></div>`; }).join('')||'No bill/payment visible.'}</div>`; }
+    function clearBillView(){
+      for(const stop of billListeners.splice(0))stop();
+    }
+    function bill(){
+      const jobs=myJobs(), user=currentUser, content=document.getElementById('content');
+      const uid=prodAuth.currentUser?.uid;
+      content.innerHTML='<div class="card p-5"><h3 class="font-black text-xl mb-3">Bill &amp; Customer Payment</h3>'+
+        (jobs.map((j,i)=>{
+          if(assigned(j,user)){
+            return `<section class="border rounded-2xl p-4 mb-3 bg-white"><b class="text-lg">${esc(j.customer_name)}</b>
+              <p class="text-sm text-slate-500 mb-2">Job ${esc(j.planning_no||j.job_id)} · ${esc(j.work_date||j.shifting_date||'')}</p>
+              <p class="text-sm text-slate-500">Planning record · Total ${money(j.total_amount)} · Advance ${money(j.advance_received)} · Loading ${money(j.loading_payment)} · Unloading ${money(j.unloading_payment)} · Pending ${money(jobPendingAmount(j))}</p>
+              <div id="driver-bill-${i}">Checking assignment…</div></section>`;
+          }
+          const pending=jobPendingAmount(j); const paid=jobPaymentPaid(j); return `<div class="border rounded-2xl p-3 mb-3 ${paid?'bg-emerald-50 border-emerald-200':'bg-white'}"><div class="flex items-start justify-between gap-2"><b>${esc(j.customer_name)}</b>${paid?'<span class="chip bg-emerald-100 text-emerald-800">✅ Payment Paid</span>':'<span class="chip bg-orange-100 text-orange-900">Pending</span>'}</div><p class="text-sm text-slate-500 mt-1">Total ${money(j.total_amount)} | Advance ${money(j.advance_received)} | Loading ${money(j.loading_payment)} | Unloading ${money(j.unloading_payment)}</p><p class="mt-2 chip ${paid?'bg-emerald-100 text-emerald-900':'bg-orange-100 text-orange-900'}">${paid?'Pending ₹0':'Pending '+money(pending)}</p></div>`;
+        }).join('')||'No bill/payment visible.')+'</div>';
+      const watch=(parts,update,fail)=>onSnapshot(doc(db,...parts),{includeMetadataChanges:true},snap=>{
+        if(snap.metadata.fromCache||snap.metadata.hasPendingWrites||!snap.exists()){fail();return;}
+        update(snap.data());
+      },fail);
+      const observer=new IntersectionObserver(entries=>{
+        for(const e of entries){
+          const root=e.target;
+          if(!e.isIntersecting){
+            root.detachPayment?.();root.detachPayment=null;
+            continue;
+          }
+          if(root.detachPayment||!root.isConnected)continue;
+          const job=jobs[Number(root.dataset.bill)];
+          root.detachPayment=showBill(root,job,user,{watch,origin:'https://atozpackersmovers.in',
+            qr:(url,opts)=>window.AzpQRCode.toDataURL(url,opts),
+            active:()=>currentUser===user && currentTab==='bill' && uid===prodAuth.currentUser?.uid});
+        }
+      },{rootMargin:'150px'});
+      billListeners.push(()=>observer.disconnect());
+      jobs.forEach((job,i)=>{
+        const root=document.getElementById('driver-bill-'+i);
+        if(!root)return;
+        if(!uid||prodAuth.currentUser?.isAnonymous){
+          root.textContent='Sign in with your driver account under Live GPS to verify payment.';
+          return;
+        }
+        root.dataset.bill=String(i);observer.observe(root);
+        billListeners.push(()=>root.detachPayment?.());
+      });
+    }
     function advanceRequestHtml(){
       const rows=myRecords('advanceRequest').sort((a,b)=>(b.createdAtMs||0)-(a.createdAtMs||0));
       return `<details class="card p-5 mb-4"><summary class="font-black text-lg cursor-pointer">Request Salary Advance</summary><p class="text-sm text-slate-500 mt-2">Send your amount, required date and purpose to Office. Office-approved advances reduce your remaining salary due automatically.</p><form class="grid gap-3 mt-4" onsubmit="event.preventDefault();window.submitAdvanceRequest()"><label class="font-bold">Amount (₹)<input id="advance-request-amount" class="input w-full" type="number" min="1" step="0.01" required></label><label class="font-bold">Required Date<input id="advance-request-date" class="input w-full" type="date" value="${today()}" required></label><label class="font-bold">Purpose / Reason<textarea id="advance-request-reason" class="input w-full" maxlength="2000" placeholder="Why do you need this advance?" required></textarea></label><button id="advance-request-submit" class="btn bg-blue-700 text-white" type="submit">Send Request to Office</button><p id="advance-request-message" role="status" class="text-sm font-bold"></p></form></details><details class="card p-4 mb-4"><summary class="font-bold cursor-pointer">My Advance Requests (${rows.length})</summary>${rows.map(r=>`<article class="border-t mt-3 pt-3"><b>${money(r.amount)}</b> · ${esc(r.date||'')}<span class="chip ml-2">${esc(r.approval_status||'Pending')}</span><p class="text-sm mt-2 whitespace-pre-wrap">${esc(r.reason||'')}</p>${r.company_remark?`<p class="text-sm mt-2">Office: ${esc(r.company_remark)}</p>`:''}</article>`).join('')||'<p class="text-sm mt-3">No advance requests yet.</p>'}</details>`;
@@ -2426,7 +2474,7 @@
       azpProdUnsubs.push(onValue(rtdbRef(prodRtdb,`gpsProduction/v1/drivers/${d.id}/profile`),s=>{azpProdProfile=s.exists()?s.val():null;const profileUid=String(azpProdFirst(azpProdProfile,['driverUid','driver_uid','authUid','auth_uid','uid'])||'');azpProdError=!profileUid?'Driver profile UID missing':(profileUid!==azpProdAuthUser?.uid?'Driver UID mismatch — GPS blocked':'');if(!azpProdError&&currentUser?.role==='Driver'){currentUser.firebaseUid=profileUid;localStorage.setItem('azp_staff_login',JSON.stringify(currentUser))}if(currentTab==='tracking')tracking()},e=>{azpProdError=e?.code||e?.message||'RTDB read error';if(currentTab==='tracking')tracking()}));
       azpProdUnsubs.push(onValue(rtdbRef(prodRtdb,`gpsProduction/v1/drivers/${d.id}/live`),s=>{azpProdLive=s.exists()?s.val():null;if(azpProdData().uidVerified){azpProdError='';setTimeout(azpEtaPoll,0)}if(currentTab==='tracking')tracking()},e=>{azpProdError=e?.code||e?.message||'RTDB read error';if(currentTab==='tracking')tracking()}));
     }
-    onAuthStateChanged(prodAuth,u=>{azpProdAuthUser=u||null;if(!u)azpStopProdSubscription();else{if(!currentUser)azpRestorePortalFromFirebase();azpSubscribeProductionGps()}if(currentUser&&currentTab==='tracking')tracking();if(currentTab==='vehicle')updateVehicleDocumentSession()});
+    onAuthStateChanged(prodAuth,u=>{azpProdAuthUser=u||null;if(!u)azpStopProdSubscription();else{if(!currentUser)azpRestorePortalFromFirebase();azpSubscribeProductionGps()}if(currentUser&&currentTab==='tracking')tracking();if(currentUser&&currentTab==='bill')render(false);if(currentTab==='vehicle')updateVehicleDocumentSession()});
     window.azpProdLogin=async()=>{const email=String(document.getElementById('prod_gps_email')?.value||'').trim(),password=String(document.getElementById('prod_gps_password')?.value||'');if(!email||!password){toast('Production GPS email aur password enter kijiye.',true);return}azpProdLoginHoldUntil=Date.now()+30000;const b=document.getElementById('prod_gps_login');if(b){b.disabled=true;b.textContent='Connecting...'}try{if(!(await azpProdAuthPersistenceReady))throw new Error('Secure login persistence is unavailable on this device');await signInWithEmailAndPassword(prodAuth,email,password);const passwordEl=document.getElementById('prod_gps_password');if(passwordEl)passwordEl.value='';toast('Latest Production GPS connected — login securely remembered')}catch(e){toast('GPS login failed: '+(e?.code||e?.message||'check credentials'),true)}finally{azpProdLoginHoldUntil=0;if(b){b.disabled=false;b.textContent='Connect Latest GPS'}}};
     window.azpProdLogout=async()=>{try{await firebaseSignOut(prodAuth);toast('Production GPS disconnected')}catch(e){toast('GPS logout failed',true)}};
 
