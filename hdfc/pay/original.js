@@ -1,3 +1,4 @@
+import {paymentTerms} from './schedule.js';
 export async function renderOriginal(currentPreviewData){
 const defaultConfig={company_name:"A to Z Packers & Movers Pvt. Ltd.",tagline:"Move with Confidence – We Handle Your World with Care!"};
 const showToast=m=>{throw Error(m)};
@@ -12,13 +13,7 @@ function formatCurrency(amount) {
     }
 
     function instalmentTerms(q) {
-      const total = Math.round(q.total_amount*100), advance = Math.round(q.booking_advance*100);
-      const target = Math.floor((total*9+5)/10);
-      return [
-        'Booking advance: '+formatCurrency(advance/100)+'. '+(target>advance ?
-          'At loading, pay '+formatCurrency((target-advance)/100)+' to reach 90%.' : 'This covers 90%.'),
-        'Final balance: '+formatCurrency((total-target)/100)+'. Use the same QR after each payment is confirmed.'
-      ];
+      return paymentTerms(q, formatCurrency);
     }
 
     async function downloadPDF(prepareOnly = false) {
@@ -287,7 +282,7 @@ function formatCurrency(amount) {
       // Payment QR Code
       try {
         const payment = await (await import('./quote.js')).qr(pdfQuote);
-        checkPageBreak(88);
+        checkPageBreak(116);
         sectionTitle('UPI', 'HDFC');
         const {drawPaymentCard} = await import('/hdfc/pay/pdf-card.js');
         drawPaymentCard(doc, payment, margin, y, contentWidth);
@@ -297,6 +292,12 @@ function formatCurrency(amount) {
         return false;
       }
 
+      // Keep the quotation seal and footer together on the final page.
+      checkPageBreak(53);
+      const {drawSignatory} = await import('/hdfc/pay/signatory.js');
+      y = Math.max(y, pageHeight - 67);
+      await drawSignatory(doc, pageWidth / 2, y);
+      y += 33;
       // Footer
       checkPageBreak(20);
       doc.setFillColor(...navy);

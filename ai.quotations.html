@@ -658,6 +658,13 @@
 @media(max-width:430px){.azp-v9-chip.azp-v9-gst{width:100%!important;justify-content:space-between!important}.azp-v9-chip.azp-v9-gst .gst-main{margin-right:auto!important}}
 </style>
 <script src="/hdfc/qr.js" defer></script>
+<script type="module">
+  import * as schedule from '/hdfc/pay/schedule.js';
+  import {sealUrl} from '/hdfc/pay/signatory.js';
+  window.azpSealUrl = sealUrl;
+  window.azpSchedule = schedule;
+  updatePaymentPreview();
+</script>
 </head>
  <body class="h-full bg-gray-50 overflow-auto">
   <div id="app" class="w-full min-h-full">
@@ -822,10 +829,19 @@
          <label for="booking_advance" class="block text-sm font-medium text-gray-700 mb-1">Booking Advance (Rs.)</label> <input type="number" id="booking_advance" placeholder="10% of total" aria-describedby="advance-hint" min="0.01" step="0.01" required class="w-full px-4 py-2.5 border border-gray-200 rounded-lg input-focus focus:border-blue-500 focus:outline-none transition-all">
          <p id="advance-hint" class="text-xs text-gray-600 mt-1">Defaults to 10% of the total, including charges and GST. You can edit it. Changing the total resets the advance to 10%.</p>
         </div>
+        <div id="payment-plan-wrap">
+         <label for="payment_plan" class="block text-sm font-medium text-gray-700 mb-1">Payment plan</label>
+         <select id="payment_plan" required autocomplete="off" aria-describedby="payment-plan-hint" class="w-full px-3 py-2.5 border border-gray-200 rounded-lg bg-white">
+          <option value="" disabled selected>Choose a payment plan</option>
+          <option value="90_10">90% at loading · 10% at unloading</option>
+          <option value="100">100% at loading</option>
+         </select>
+         <p id="payment-plan-hint" class="text-xs text-gray-600 mt-1">Choose 100% for car, bike and part-load household shipments.</p>
+        </div>
        </div>
        <div class="mt-4 rounded-xl bg-emerald-50 p-3 text-emerald-900">
          <strong>HDFC · Instalment QR</strong>
-         <p class="text-sm">New quotations use one QR for the advance, payment up to 90% and the final balance. Save to generate the QR.</p>
+         <p id="payment-preview" class="text-sm" aria-live="polite">Choose a plan to see the amounts due.</p>
        </div>
       </div><!-- Items List Card -->
       <div class="bg-white rounded-xl card-shadow p-5">
@@ -1633,9 +1649,32 @@ A/c Name: A To Z Packers And Movers</textarea></div>
     }
 
     // Update price preview
+    function updatePaymentPreview() {
+      const output = document.getElementById('payment-preview');
+      const choice = document.getElementById('payment_plan');
+      if (choice.disabled) {
+        output.textContent = 'Legacy revisions retain their original payment method.';
+        return;
+      }
+      const pricing = readQuotationPricing();
+      const advance = Number(document.getElementById('booking_advance').value);
+      if (!choice.value || !pricing.baseAmount) {
+        output.textContent = 'Enter the price and choose a payment plan to see the amounts due.';
+      } else if (!window.azpSchedule) {
+        output.textContent = 'Payment calculation unavailable. Reload before saving.';
+      } else if (!(advance > 0) || Math.round(advance * 100) > window.azpSchedule.loadingTarget({total: Math.round(pricing.totalAmount * 100)})) {
+        output.textContent = 'Booking advance must be positive and cannot exceed 90% of the total.';
+      } else {
+        output.textContent = instalmentTerms({total_amount: pricing.totalAmount, booking_advance: advance, paymentPlan: choice.value}).join(' ');
+      }
+    }
+    document.getElementById('payment_plan').addEventListener('change', updatePaymentPreview);
+    document.getElementById('booking_advance').addEventListener('input', updatePaymentPreview);
+
     function updatePricePreview() {
       const pricing = readQuotationPricing();
       syncBookingAdvance(pricing);
+      updatePaymentPreview();
       const preview = document.getElementById('price-preview');
       preview.classList.toggle('hidden', !pricing.baseAmount);
       if (!pricing.baseAmount) return;
@@ -1798,6 +1837,7 @@ function formatCurrency(amount) {
         gst_amount: gstAmount,
         total_amount: totalAmount,
         hdfcPlan:true,
+      paymentPlan:document.getElementById('payment_plan').value,
         booking_advance: bookingAdvance,
         balance_amount: balanceAmount,
         items: items,
@@ -1811,13 +1851,7 @@ function formatCurrency(amount) {
     }
 
     function instalmentTerms(q) {
-      const total = Math.round(q.total_amount*100), advance = Math.round(q.booking_advance*100);
-      const target = Math.floor((total*9+5)/10);
-      return [
-        'Booking advance: '+formatCurrency(advance/100)+'. '+(target>advance ?
-          'At loading, pay '+formatCurrency((target-advance)/100)+' to reach 90%.' : 'This covers 90%.'),
-        'Final balance: '+formatCurrency((total-target)/100)+'. Use the same QR after each payment is confirmed.'
-      ];
+      return window.azpSchedule.paymentTerms(q, formatCurrency);
     }
 
     // Generate HTML preview
@@ -2026,6 +2060,11 @@ function formatCurrency(amount) {
 `}
             </div>
 
+            <div style="text-align:center;break-inside:avoid;font-size:12px;font-weight:700;margin:16px auto">
+              For A TO Z Packers &amp; Movers Pvt. Ltd.
+              <img src="${window.azpSealUrl}" alt="A TO Z Packers and Movers" style="display:block;width:136px;margin:4px auto">
+              Authorized Signatory &amp; Stamp
+            </div>
             <div class="azp-footer">
               <p class="tag" style="margin:0;">"${tagline}"</p>
               <p style="margin:9px 0 0 0;color:#374151;font-size:12px;font-weight:800;">Thank you for choosing ${companyName}</p>
@@ -2041,6 +2080,10 @@ function formatCurrency(amount) {
     function validateAmountInputs() {
       {
         const q=getFormData(), a=Math.round(q.booking_advance*100), t=Math.round(q.total_amount*100);
+        if(!window.azpSchedule || !['90_10','100'].includes(q.paymentPlan)){
+          showToast(window.azpSchedule ? 'Select a payment plan.' : 'Reload to load payment plans.','error');
+          return false;
+        }
         if(!Number.isSafeInteger(a)||a<1||a>Math.floor((9*t+5)/10)||!Number.isSafeInteger(t)||t<100){
           showToast('Enter an advance above zero and up to 90% of the quotation.','error');return false;
         }
@@ -2382,7 +2425,7 @@ function formatCurrency(amount) {
       // Payment QR Code
       try {
         const payment = pdfQuote.hdfcPlan ? await (await import('/hdfc/pay/quote.js')).qr(pdfQuote) : PAYMENT_QR_CONFIG;
-        checkPageBreak(88);
+        checkPageBreak(116);
         if (pdfQuote.hdfcPlan) {
           sectionTitle('UPI', 'HDFC');
           const {drawPaymentCard} = await import('/hdfc/pay/pdf-card.js');
@@ -2410,6 +2453,12 @@ function formatCurrency(amount) {
         return false;
       }
 
+      // Keep the quotation seal and footer together on the final page.
+      checkPageBreak(53);
+      const {drawSignatory} = await import('/hdfc/pay/signatory.js');
+      y = Math.max(y, pageHeight - 67);
+      await drawSignatory(doc, pageWidth / 2, y);
+      y += 33;
       // Footer
       checkPageBreak(20);
       doc.setFillColor(...navy);
@@ -2534,6 +2583,8 @@ function formatCurrency(amount) {
     // Reset form
     function resetForm() {
       document.getElementById('quotation-form').reset();
+      document.getElementById('payment_plan').value = '';
+      document.getElementById('payment-preview').textContent = 'Choose a plan to see the amounts due.';
       delete document.getElementById('booking_advance').dataset.totalPaise;
       document.getElementById('items-container').innerHTML = '';
       document.getElementById('electrification-amount-wrapper').classList.add('hidden');
@@ -2772,6 +2823,7 @@ function formatCurrency(amount) {
       document.getElementById('electrification_amount').value = quotation.electrification_amount || 2000;
       document.getElementById('transit_insurance').value = quotation.transit_insurance || quotation.pranjeet_insurance || 0;
       document.getElementById('gst_percentage').value = quotation.gst_percentage || 0;
+      document.getElementById('payment_plan').value = '';
       const advanceField = document.getElementById('booking_advance');
       advanceField.value = quotation.booking_advance ?? '';
       delete advanceField.dataset.totalPaise;

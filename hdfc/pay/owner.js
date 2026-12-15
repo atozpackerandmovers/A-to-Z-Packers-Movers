@@ -35,11 +35,13 @@ async function refresh(){
     if(!b.sourceId||!q?.hdfcPlan||q.quotation_number!==number)throw Error('Check the original quotation.');
     await upgrades.checkSales(number);
   }
+  if(!q || q.paymentPlan!==b.paymentPlan)throw Error('Check the original payment plan.');
   const sale=b.paid?await store.read('salesBills',id):null;
   if(b.paid&&(!sale||sale.received_amount!==b.paid/100))throw Error('Reload to verify Sales.');
   const rows=await Promise.all((sale?.receipt_stages||[]).map(i=>store.read('salesBills',id,'moneyReceipts',String(i))));
   start('Sales · Money Receipt',number);
   add('h2',q.customer_name);
+  add('p',b.paymentPlan==='100'?'100% at loading':'90% at loading · 10% at unloading');
   add('p','Total '+rupees(b.total)+'  ·  Received '+rupees(b.paid)+'  ·  Balance '+rupees(b.total-b.paid));
   add('p', [q.from_location,q.to_location].filter(Boolean).join(' → '));
   if(b.hold){

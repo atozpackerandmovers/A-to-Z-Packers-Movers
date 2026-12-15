@@ -1,3 +1,4 @@
+import {loadingTarget,requirePlan} from './schedule.js';
 // All decisions are rechecked by Firestore on the atomic batch.
 export const names=['Under review','Advance','Part Payment','Final balance','Paid in Full'];
 export function paise(str) {
@@ -7,7 +8,7 @@ export function paise(str) {
   if(!n) throw Error('Enter a positive amount.');
   return n;
 }
-export const target=b=>Math.floor((b.total*9+5)/10);
+export const target=loadingTarget;
 export const due=b=> b.stage===4||b.hold?0:b.stage===1?b.advance:b.stage===2?target(b)-b.paid:b.total-b.paid;
 export const rupees=n=>'₹'+(n/100).toLocaleString('en-IN',{maximumFractionDigits:2});
 export const legacyNo=n=>/^AZP\d{6}-\d{6}-\d{3}$/.test(n)&&n!=='AZP261215-093000-001';
@@ -19,7 +20,10 @@ export function plan(q) {
   const total=paise(q.total_amount), advance=paise(q.booking_advance);
   if(total<100||advance>target({total})) throw Error('Advance exceeds 90% of the total. Check the quotation.');
   if(!validNo(q.quotation_number)) throw Error('Check quotation number.');
-  return {number:q.quotation_number,total,advance};
+  // Pre-existing quotes have no selector. Preserve their exact record shape.
+  const terms={number:q.quotation_number,total,advance};
+  if(q.paymentPlan!==undefined) terms.paymentPlan=requirePlan(q.paymentPlan);
+  return terms;
 }
 export function ledger(db,api){
   const {doc,writeBatch,serverTimestamp,runTransaction,getDocFromServer}=api;
@@ -27,6 +31,7 @@ export function ledger(db,api){
   const read=async(...parts)=>(await getDocFromServer(path(...parts))).data();
   const get=n=>read('azpBooks',n);
   async function issue(q,uid){
+    requirePlan(q.paymentPlan);
     const terms=plan(q), n=terms.number, id='HP'+n;
     if(!uid||legacyNo(n)||q.internalPilot||q.__backendId)throw Error('Only new quotations may be issued.');
     const key=Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');
@@ -57,7 +62,7 @@ export function ledger(db,api){
       if(!a||a.number!==n||a.stage!==stage||a.hold) throw Error('Stage changed or on hold. Refresh Sales.');
       const q=(await tx.get(path('quotations',a.sourceId||id))).data();
       const old=(await tx.get(sale)).data(), expect=due(a);
-      if(!q?.hdfcPlan || q.quotation_number!==n || plan(q).total!==a.total || plan(q).advance!==a.advance ||
+      if(!q?.hdfcPlan || q.quotation_number!==n || plan(q).total!==a.total || plan(q).advance!==a.advance || q.paymentPlan!==a.paymentPlan ||
         (a.paid ? (!old||old.invoice_no!==id||old.linked_quotation_no!==n||old.received_amount!==a.paid/100||old.balance_due!==(a.total-a.paid)/100) : old))
         throw Error('Quotation or Sales mismatch. Reconcile before confirming.');
       const at=serverTimestamp(),review=amount!==expect;
@@ -65,7 +70,9 @@ export function ledger(db,api){
       if(review) b.hold=ref;
       else {
         b.paid+=amount; b.amounts=[...a.amounts,amount]; b.lastRef=ref;
-        b.stage=stage===1 && b.paid===target(b)?3:stage+1;
+        // Stage 3 is the last payment. For full loading, skip the
+        // intermediate receipt and collect the outstanding balance there.
+        b.stage=stage===1 && (b.paymentPlan==='100'||b.paid===target(b)) ? 3 : stage+1;
         const now=new Date(),base=Number(q.base_amount??q.total_amount),packing=Math.round(base*.19),
           loading=Math.round(base*.08),unloading=Math.round(base*.10);
         const lines={packing,loading,unloading,transportation:base-packing-loading-unloading,
