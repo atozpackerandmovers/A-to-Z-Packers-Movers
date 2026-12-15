@@ -288,22 +288,9 @@ function formatCurrency(amount) {
       try {
         const payment = await (await import('./quote.js')).qr(pdfQuote);
         checkPageBreak(88);
-        sectionTitle('PAYMENT QR CODE', 'UPI');
-        doc.setFillColor(239, 246, 255);
-        doc.setDrawColor(191, 219, 254);
-        doc.roundedRect(margin, y, contentWidth, 47, 3, 3, 'FD');
-
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(10);
-        doc.setTextColor(...blue);
-        doc.text(payment.label, pageWidth / 2, y + 7, { align: 'center' });
-
-        doc.addImage(payment.image, 'PNG', pageWidth / 2 - 15, y + 10, 30, 30);
-
-        doc.setFontSize(7.5);
-        doc.setTextColor(...darkText);
-        if(payment.url) doc.link(pageWidth / 2 - 15, y + 10, 30, 30, {url:payment.url});
-        doc.text(payment.url ? 'Tap the QR or scan it with your phone camera. Already paid? Wait for confirmation.' : `Payee: ${payment.payee} | Phone: 9338888550 | UPI ID: ${payment.upiId}`, pageWidth / 2, y + 43, { align: 'center' });
+        sectionTitle('UPI', 'HDFC');
+        const {drawPaymentCard} = await import('/hdfc/pay/pdf-card.js');
+        drawPaymentCard(doc, payment, margin, y, contentWidth);
         y += 53;
       } catch (error) {
         showToast('QR unavailable. Use the original browser or ask the owner to download the quotation in Sales.', 'error');
