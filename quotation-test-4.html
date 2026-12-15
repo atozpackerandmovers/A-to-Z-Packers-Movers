@@ -661,8 +661,9 @@
 <script src="/hdfc/qr.js" defer></script>
 <script type="module">
   import * as schedule from '/hdfc/pay/schedule.js';
-  import {sealUrl} from '/hdfc/pay/signatory.js';
-  window.azpSealUrl = sealUrl;
+  import {logo,stamp} from '/hdfc/pay/artwork.js';
+  window.azpSealUrl = stamp;
+  window.azpBrandLogo = logo;
   window.azpSchedule = schedule;
   updatePaymentPreview();
 </script>
@@ -1910,7 +1911,7 @@ function formatCurrency(amount) {
           <div style="margin-bottom: 20px;">
             <div style="background: linear-gradient(135deg,#1e3a5f 0%,#2563eb 100%); color: white; padding: 10px 16px; font-weight: 800; border-radius: 12px 12px 0 0; letter-spacing: .6px; text-transform: uppercase; box-shadow: inset 0 -2px 0 rgba(255,255,255,0.18);">📋 ITEM LIST</div>
             <div style="width: 100%; border: 1px solid #ddd; padding: 12px 14px; line-height: 1.8; white-space: pre-line;">
-              ${data.items.map(item => item.name).join('<br>')}
+              ${data.items.map(item => item.name + (Number(item.qty)>1?' × '+Number(item.qty):'')).join('<br>')}
             </div>
           </div>
         `;
@@ -1997,16 +1998,20 @@ function formatCurrency(amount) {
     text-align:center;background:linear-gradient(90deg,#fff7ed,#ffffff,#eff6ff);
     border-top:4px solid #f59e0b;padding:18px 12px;margin-top:20px;border-radius:16px;
   }
-  .azp-footer .tag{color:#d97706;font-weight:900;font-size:15px;}
+  .azp-footer .tag{color:#006c60;font-weight:900;font-size:15px;}
+  .azp-quote-output .azp-top,.azp-quote-output .azp-section-title,.azp-quote-output .azp-total-row td{background:#006c60!important;color:white!important}
+  .azp-quote-output .azp-company-info{color:white!important}
+  .azp-quote-output .azp-footer{border-color:#006c60;background:#e9f6f2}
 </style>
 `}
         <div class="azp-quote-output">
           <div class="azp-top">
+            <img alt="A TO Z" src="${window.azpBrandLogo}" style="width:68px;border-radius:8px;margin:0 auto">
             <h1>${companyName}</h1>
             <div class="azp-badge">QUOTATION</div>
             <div class="azp-company-info">
-              <div>Address: 211 Deula Sahi, Tulasipur, Cuttack</div>
-              <div>Phone No.: +91-933-8888-550</div>
+              <div>H. O. 211 Deula Sahi, Tulasipur, Cuttack</div>
+              <div>Mobile: +91-933-8888-550 | Landline: 0671-3554640</div>
               <div>GSTIN: 21BBTPS3094R2ZN</div>
               <div>State: 21-Odisha</div>
             </div>
@@ -2042,7 +2047,7 @@ function formatCurrency(amount) {
             <div class="azp-section">
               <div class="azp-section-title">📋 ITEM LIST</div>
               <div style="border:2px solid #bfdbfe;background:white;padding:14px 16px;line-height:1.9;font-size:13px;font-weight:800;color:#1f2937;box-shadow:0 5px 16px rgba(37,99,235,.1);">
-                ${data.items.map(item => item.name).join('<br>')}
+                ${data.items.map(item => item.name + (Number(item.qty)>1?' × '+Number(item.qty):'')).join('<br>')}
               </div>
             </div>` : ''}
 
@@ -2221,7 +2226,19 @@ function formatCurrency(amount) {
       }
 
       const { jsPDF } = window.jspdf;
-      const doc = new jsPDF('p', 'mm', 'a4');
+      let doc;
+      if (pdfQuote.hdfcPlan && pdfQuote.paymentPlan !== undefined) {
+        try {
+          const {renderGreen} = await import('/hdfc/pay/green.js');
+          const payment = await (await import('/hdfc/pay/quote.js')).qr(pdfQuote);
+          doc = renderGreen(jsPDF, pdfQuote, payment);
+        } catch (error) {
+          showToast('Cannot prepare the quotation. Check the saved payment plan and QR in Sales.', 'error');
+          return false;
+        }
+      } else {
+      // Historical quotations retain their original layout and payment instructions.
+      doc = new jsPDF('p', 'mm', 'a4');
 
       const config = window.elementSdk?.config || defaultConfig;
       const companyName = config.company_name || defaultConfig.company_name;
@@ -2468,7 +2485,7 @@ function formatCurrency(amount) {
       // Payment QR Code
       try {
         const payment = pdfQuote.hdfcPlan ? await (await import('/hdfc/pay/quote.js')).qr(pdfQuote) : PAYMENT_QR_CONFIG;
-        checkPageBreak(116);
+        checkPageBreak(88);
         if (pdfQuote.hdfcPlan) {
           sectionTitle('UPI', 'HDFC');
           const {drawPaymentCard} = await import('/hdfc/pay/pdf-card.js');
@@ -2496,12 +2513,6 @@ function formatCurrency(amount) {
         return false;
       }
 
-      // Keep the quotation seal and footer together on the final page.
-      checkPageBreak(53);
-      const {drawSignatory} = await import('/hdfc/pay/signatory.js');
-      y = Math.max(y, pageHeight - 67);
-      await drawSignatory(doc, pageWidth / 2, y);
-      y += 33;
       // Footer
       checkPageBreak(20);
       doc.setFillColor(...navy);
@@ -2513,6 +2524,8 @@ function formatCurrency(amount) {
       doc.setFontSize(7.5);
       doc.setTextColor(255, 236, 179);
       doc.text(tagline, pageWidth / 2, y + 11, { align: 'center' });
+
+      }
 
       const fileName = `${pdfQuote.hdfcPlan?'HDFC_Instalments_':''}Quotation_${(pdfQuote.customer_name || 'Customer').replace(/\\s+/g, '_')}_${pdfQuote.quotation_number}.pdf`;
       lastGeneratedPdfBlob = doc.output('blob');

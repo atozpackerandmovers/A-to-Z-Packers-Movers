@@ -1,4 +1,3 @@
-import {paymentTerms} from './schedule.js';
 export async function renderOriginal(currentPreviewData){
 const defaultConfig={company_name:"A to Z Packers & Movers Pvt. Ltd.",tagline:"Move with Confidence – We Handle Your World with Care!"};
 const showToast=m=>{throw Error(m)};
@@ -13,7 +12,13 @@ function formatCurrency(amount) {
     }
 
     function instalmentTerms(q) {
-      return paymentTerms(q, formatCurrency);
+      const total = Math.round(q.total_amount*100), advance = Math.round(q.booking_advance*100);
+      const target = Math.floor((total*9+5)/10);
+      return [
+        'Booking advance: '+formatCurrency(advance/100)+'. '+(target>advance ?
+          'At loading, pay '+formatCurrency((target-advance)/100)+' to reach 90%.' : 'This covers 90%.'),
+        'Final balance: '+formatCurrency((total-target)/100)+'. Use the same QR after each payment is confirmed.'
+      ];
     }
 
     async function downloadPDF(prepareOnly = false) {
@@ -35,7 +40,19 @@ function formatCurrency(amount) {
       }
 
       const { jsPDF } = window.jspdf;
-      const doc = new jsPDF('p', 'mm', 'a4');
+      let doc;
+      if (pdfQuote.hdfcPlan && pdfQuote.paymentPlan !== undefined) {
+        try {
+          const {renderGreen} = await import('/hdfc/pay/green.js');
+          const payment = await (await import('/hdfc/pay/quote.js')).qr(pdfQuote);
+          doc = renderGreen(jsPDF, pdfQuote, payment);
+        } catch (error) {
+          showToast('Cannot prepare the quotation. Check the saved payment plan and QR in Sales.', 'error');
+          return false;
+        }
+      } else {
+      // Historical quotations retain their original layout and payment instructions.
+      doc = new jsPDF('p', 'mm', 'a4');
 
       const config = window.elementSdk?.config || defaultConfig;
       const companyName = config.company_name || defaultConfig.company_name;
@@ -282,7 +299,7 @@ function formatCurrency(amount) {
       // Payment QR Code
       try {
         const payment = await (await import('./quote.js')).qr(pdfQuote);
-        checkPageBreak(116);
+        checkPageBreak(88);
         sectionTitle('UPI', 'HDFC');
         const {drawPaymentCard} = await import('/hdfc/pay/pdf-card.js');
         drawPaymentCard(doc, payment, margin, y, contentWidth);
@@ -292,12 +309,6 @@ function formatCurrency(amount) {
         return false;
       }
 
-      // Keep the quotation seal and footer together on the final page.
-      checkPageBreak(53);
-      const {drawSignatory} = await import('/hdfc/pay/signatory.js');
-      y = Math.max(y, pageHeight - 67);
-      await drawSignatory(doc, pageWidth / 2, y);
-      y += 33;
       // Footer
       checkPageBreak(20);
       doc.setFillColor(...navy);
@@ -309,6 +320,8 @@ function formatCurrency(amount) {
       doc.setFontSize(7.5);
       doc.setTextColor(255, 236, 179);
       doc.text(tagline, pageWidth / 2, y + 11, { align: 'center' });
+
+      }
 
       const fileName = `${pdfQuote.hdfcPlan?'HDFC_Instalments_':''}Quotation_${(pdfQuote.customer_name || 'Customer').replace(/\\s+/g, '_')}_${pdfQuote.quotation_number}.pdf`;
       lastGeneratedPdfBlob = doc.output('blob');

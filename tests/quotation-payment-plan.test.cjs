@@ -120,3 +120,45 @@ for(const file of ['quotation-test-4.html','ai-quotations.html','ai.quotations.h
     }
   });
 }
+
+test('Saved QR remains bound to the same quote and plan in memory and on reload', async()=>{
+  const {store,records}=fixture();
+  const src=read('hdfc/pay/quote.js').replace(/^import .*$/gm,'').replaceAll('export async','async');
+  const api = () => vm.runInNewContext(src+'\n;({save,qr})',{
+    ...require('../hdfc/pay/ledger.js'),store,issuer:async()=>'issuer',paymentOrigin:'https://example.invalid',
+    window:{AzpQRCode:{toDataURL:async url=>'encoded '+url}}
+  });
+  const first=api(), q={...sample,paymentPlan:'100'};
+  q.__backendId=await first.save(q);
+  const key=records.get('azpTickets/'+number).key;
+  for(const instance of [first,api()]){
+    const result=await instance.qr(q);
+    assert.equal(result.url,'https://example.invalid/hdfc/pay/#'+key);
+    assert.equal(result.image,'encoded '+result.url);
+    await assert.rejects(instance.qr({...q,paymentPlan:'90_10'}),/original quotation/);
+  }
+});
+
+test('Payment card uses the saved QR and one clickable link, terms and seal on final page',()=>{
+  const {renderGreen}=require('../hdfc/pay/green.js');
+  const {stamp}=require('../hdfc/pay/artwork.js');
+  class PDF {
+    page=1; texts=[]; links=[]; images=[];
+    setFont(){return this} setFontSize(){return this} setFillColor(){} setTextColor(){}
+    getTextWidth(s){return s.length*5} splitTextToSize(s){return [s]}
+    text(s,x,y){this.texts.push([this.page,s,y])} rect(){} roundedRect(){} circle(){}
+    addImage(v){this.images.push([this.page,v])} link(x,y,w,h,v){this.links.push(v.url)}
+    addPage(){this.page++} getNumberOfPages(){return this.page} setPage(n){this.page=n}
+  }
+  const payment={url:'https://example.invalid/',image:'saved ticket QR'};
+  for(const paymentPlan of ['90_10','100']){
+    const d=renderGreen(PDF,{...sample,paymentPlan,items:Array.from({length:48},(_,i)=>({name:'Item '+i,qty:2}))},payment);
+    assert.equal(d.getNumberOfPages(),3);
+    assert.deepEqual(d.links,[payment.url]);
+    assert.ok(d.images.some(([page,img])=>page===1&&img===payment.image));
+    assert.ok(d.images.some(([page,img])=>page===3&&img===stamp));
+    assert.equal(d.texts.filter(([,s])=>/^Item \d+ × 2$/.test(s)).length,48);
+    assert.ok(d.texts.some(([,s])=>s.includes(paymentPlan==='100'?'28,950 to reach 100%':'25,855 to reach 90%')));
+    if(paymentPlan==='100')assert.ok(!d.texts.some(([,s])=>s.includes('90%')));
+  }
+});
