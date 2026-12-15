@@ -824,7 +824,8 @@
        <h2 class="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2"><span class="w-8 h-8 bg-purple-100 rounded-lg flex items-center justify-center text-purple-600">💰</span> Payment Details</h2>
        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
-         <label class="block text-sm font-medium text-gray-700 mb-1">Booking Advance (Rs.)</label> <input type="number" id="booking_advance" value="2000" min="0.01" step="0.01" required class="w-full px-4 py-2.5 border border-gray-200 rounded-lg input-focus focus:border-blue-500 focus:outline-none transition-all">
+         <label for="booking_advance" class="block text-sm font-medium text-gray-700 mb-1">Booking Advance (Rs.)</label> <input type="number" id="booking_advance" placeholder="10% of total" aria-describedby="advance-hint" min="0.01" step="0.01" required class="w-full px-4 py-2.5 border border-gray-200 rounded-lg input-focus focus:border-blue-500 focus:outline-none transition-all">
+         <p id="advance-hint" class="text-xs text-gray-600 mt-1">Defaults to 10% of the total, including charges and GST. You can edit it. Changing the total resets the advance to 10%.</p>
         </div>
        </div>
        <div class="mt-4 rounded-xl bg-emerald-50 p-3 text-emerald-900">
@@ -1670,36 +1671,13 @@ A/c Name: A To Z Packers And Movers</textarea></div>
 
     // Update price preview
     function updatePricePreview() {
-      const vehicleType = document.getElementById('vehicle_type').value;
-      const distance = parseFloat(document.getElementById('distance_km').value) || 0;
-      const manualAmount = parseInt(document.getElementById('manual_amount').value) || 0;
-      const electrificationRequired = document.getElementById('electrification_required').value === 'yes';
-      const electrificationAmount = electrificationRequired ? (parseInt(document.getElementById('electrification_amount').value) || 0) : 0;
-      const gstPercentage = parseInt(document.getElementById('gst_percentage').value) || 0;
-      const transitInsurance = parseInt(document.getElementById('transit_insurance').value) || 0;
-      const pricePreview = document.getElementById('price-preview');
-      const previewAmount = document.getElementById('preview-amount');
-
-      if (manualAmount > 0) {
-        const subtotal = manualAmount + electrificationAmount + transitInsurance;
-        const gstAmount = Math.round(subtotal * gstPercentage / 100);
-        const total = subtotal + gstAmount;
-        previewAmount.textContent = `Rs. ${total.toLocaleString('en-IN')}`;
-        pricePreview.classList.remove('hidden');
-        pricePreview.querySelector('p').innerHTML = `Manual Amount Total: <span id="preview-amount" class="font-bold">Rs. ${total.toLocaleString('en-IN')}</span>`;
-        return;
-      }
-
-      if (distance > 0) {
-        const baseAmount = calculateBaseAmount(vehicleType, distance);
-        const subtotal = Math.round((baseAmount + electrificationAmount + transitInsurance)*100)/100;
-        const gstAmount = Math.round(subtotal * gstPercentage / 100);
-        const total = subtotal + gstAmount;
-        pricePreview.querySelector('p').innerHTML = `Auto Calculated Amount: <span id="preview-amount" class="font-bold">Rs. ${total.toLocaleString('en-IN')}</span>`;
-        pricePreview.classList.remove('hidden');
-      } else {
-        pricePreview.classList.add('hidden');
-      }
+      const pricing = readQuotationPricing();
+      syncBookingAdvance(pricing);
+      const preview = document.getElementById('price-preview');
+      preview.classList.toggle('hidden', !pricing.baseAmount);
+      if (!pricing.baseAmount) return;
+      const label = pricing.manualAmount > 0 ? 'Manual Amount Total' : 'Auto Calculated Amount';
+      preview.querySelector('p').innerHTML = `${label}: <span id="preview-amount" class="font-bold">${formatCurrency(pricing.totalAmount)}</span>`;
     }
 
     // Add event listeners for price preview updates
@@ -1790,8 +1768,8 @@ function formatCurrency(amount) {
       return date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
     }
 
-    // Get form data
-    function getFormData() {
+    // Share one final total between the price preview, the advance and the saved quotation.
+    function readQuotationPricing() {
       const vehicleType = document.getElementById('vehicle_type').value;
       const distance = parseFloat(document.getElementById('distance_km').value) || 0;
       const manualAmount = parseInt(document.getElementById('manual_amount').value) || 0;
@@ -1799,12 +1777,32 @@ function formatCurrency(amount) {
       const electrificationAmount = electrificationRequired ? (parseInt(document.getElementById('electrification_amount').value) || 0) : 0;
       const gstPercentage = parseInt(document.getElementById('gst_percentage').value) || 0;
       const transitInsurance = parseInt(document.getElementById('transit_insurance').value) || 0;
-      const bookingAdvance = Number(document.getElementById('booking_advance').value);
-      
       const baseAmount = Math.round(getEffectiveBaseAmount(vehicleType, distance, manualAmount)*100)/100;
       const subtotal = Math.round((baseAmount + electrificationAmount + transitInsurance)*100)/100;
       const gstAmount = Math.round(subtotal * gstPercentage / 100);
       const totalAmount = Math.round((subtotal + gstAmount)*100)/100;
+      return { vehicleType, distance, manualAmount, electrificationRequired, electrificationAmount,
+        gstPercentage, transitInsurance, baseAmount, gstAmount, totalAmount };
+    }
+
+    function syncBookingAdvance(pricing) {
+      const field = document.getElementById('booking_advance');
+      if (quotationRevisionContext) return Number(field.value);
+      const paise = pricing.baseAmount > 0 ? Math.round(pricing.totalAmount * 100) : 0;
+      // Keep a manually edited advance across blur, preview and save for the same total.
+      if (field.dataset.totalPaise !== String(paise)) {
+        field.dataset.totalPaise = String(paise);
+        field.value = paise > 0 ? String(Math.floor((paise + 5) / 10) / 100) : '';
+      }
+      return Number(field.value);
+    }
+
+    // Get form data
+    function getFormData() {
+      const pricing = readQuotationPricing();
+      const { vehicleType, distance, manualAmount, electrificationRequired, electrificationAmount,
+        gstPercentage, transitInsurance, baseAmount, gstAmount, totalAmount } = pricing;
+      const bookingAdvance = syncBookingAdvance(pricing);
       const balanceAmount = Math.round((totalAmount - bookingAdvance)*100)/100;
       
       const items = getItems();
@@ -2593,6 +2591,7 @@ function formatCurrency(amount) {
     function resetForm() {
       clearQuotationRevision();
       document.getElementById('quotation-form').reset();
+      delete document.getElementById('booking_advance').dataset.totalPaise;
       document.getElementById('items-container').innerHTML = '';
       document.getElementById('electrification-amount-wrapper').classList.add('hidden');
       document.getElementById('transit_insurance').value = 0;
@@ -2605,7 +2604,11 @@ function formatCurrency(amount) {
 
     // View navigation
     function showView(viewName, keepRevision = false) {
-      if (viewName === 'form' && !keepRevision) clearQuotationRevision();
+      if (viewName === 'form' && !keepRevision) {
+        const leavingRevision = !!quotationRevisionContext;
+        clearQuotationRevision();
+        if (leavingRevision && typeof updatePricePreview === 'function') updatePricePreview();
+      }
       document.querySelectorAll('.view').forEach(v => v.classList.add('hidden'));
       document.getElementById(`${viewName}-view`).classList.remove('hidden');
       
@@ -2835,7 +2838,9 @@ function formatCurrency(amount) {
       document.getElementById('electrification_amount').value = quotation.electrification_amount || 2000;
       document.getElementById('transit_insurance').value = quotation.transit_insurance || quotation.pranjeet_insurance || 0;
       document.getElementById('gst_percentage').value = quotation.gst_percentage || 0;
-      document.getElementById('booking_advance').value = quotation.booking_advance ?? 2000;
+      const advanceField = document.getElementById('booking_advance');
+      advanceField.value = quotation.booking_advance ?? '';
+      delete advanceField.dataset.totalPaise;
 
       document.getElementById('transit_provided').value = quotation.transit_provided ? 'yes' : 'no';
       document.getElementById('transit_time').value = quotation.transit_time || '';
