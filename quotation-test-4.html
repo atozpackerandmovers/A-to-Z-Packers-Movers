@@ -1261,6 +1261,11 @@ A/c Name: A To Z Packers And Movers</textarea></div>
 
     <!-- Sales View -->
     <div id="sales-view" class="view hidden">
+      <div class="bg-white rounded-xl card-shadow p-5 mb-4">
+        <h2 class="text-xl font-semibold text-gray-800">Money Receipt · HDFC</h2>
+        <p class="text-gray-600 my-2">Internal pilot only · AZP261215-093000-001 · No real payments</p>
+        <a class="inline-block px-4 py-3 bg-emerald-700 text-white rounded-xl" href="/hdfc/sales.html#AZP261215-093000-001" target="_blank" rel="noopener noreferrer">Open owner pilot</a>
+      </div>
       <div class="grid grid-cols-1 xl:grid-cols-5 gap-6">
         <div class="xl:col-span-3 space-y-6">
           <div class="bg-white rounded-xl card-shadow p-5">
@@ -2121,6 +2126,7 @@ function formatCurrency(amount) {
 
     // Download PDF - Beautiful Colorful Quotation Output
     async function downloadPDF(prepareOnly = false) {
+      if(pilotOnly(currentPreviewData))return false;
       if (!currentPreviewData) {
         showToast('No quotation data available for PDF.', 'error');
         return false;
@@ -2747,7 +2753,12 @@ function formatCurrency(amount) {
       window.open('https://wa.me/' + p, '_blank');
     }
 
+    function pilotOnly(q){
+      if(q?.__backendId!=='HPAZP261215-093000-001' && q?.quotation_number!=='AZP261215-093000-001')return false;
+      showView('sales');showToast('Internal test. Open the owner pilot to view the PDF.','success');return true;
+    }
     function viewQuotation(id) {
+      if(pilotOnly(findQuotationById(id)))return;
       const quotation = findQuotationById(id);
       if (quotation) {
         currentPreviewData = {
@@ -2761,6 +2772,7 @@ function formatCurrency(amount) {
     }
 
     function editQuotation(id) {
+      if(pilotOnly(findQuotationById(id)))return;
       const quotation = findQuotationById(id);
       if (!quotation) return;
       setQuotationRevision(quotation);
@@ -3331,6 +3343,7 @@ function formatCurrency(amount) {
     }
 
     function fillSaleFormFromQuotation(quotation) {
+      if(pilotOnly(quotation))return;
       if (!quotation) return;
       const breakup = autoDistributeBaseAmount(quotation.base_amount || quotation.total_amount || 0);
       document.getElementById('sale_invoice_no').value = generateInvoiceNumber();
@@ -3362,6 +3375,7 @@ function formatCurrency(amount) {
     }
 
     function convertQuotationToSale(id) {
+      if(pilotOnly(findQuotationById(id)))return;
       const quotation = findQuotationById(id);
       if (!quotation) {
         showToast('Quotation not found in history.', 'error');
@@ -3617,6 +3631,7 @@ function formatCurrency(amount) {
     }
 
     function reuseSaleBill(id) {
+      if(id==='HPAZP261215-093000-001')return showToast('Use the owner pilot.','error');
       const sale = findSaleById(id);
       if (!sale) return;
       document.getElementById('sale_invoice_no').value = generateInvoiceNumber();
@@ -4927,6 +4942,7 @@ function formatCurrency(amount) {
 
     // Delete quotation
     async function deleteQuotation(id) {
+      if(pilotOnly(findQuotationById(id)))return;
       const quotation = findQuotationById(id);
       if (!quotation) return;
 
