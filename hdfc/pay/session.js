@@ -28,3 +28,6 @@ export async function login(){
   return (await signInWithPopup(office,provider)).user.uid;
 }
 export const logout=()=>signOut(office);
+
+import {legacyStore} from './legacy.js';
+export const upgrades=legacyStore(db,api);

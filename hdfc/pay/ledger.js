@@ -10,7 +10,8 @@ export function paise(str) {
 export const target=b=>Math.floor((b.total*9+5)/10);
 export const due=b=> b.stage===4||b.hold?0:b.stage===1?b.advance:b.stage===2?target(b)-b.paid:b.total-b.paid;
 export const rupees=n=>'₹'+(n/100).toLocaleString('en-IN',{maximumFractionDigits:2});
-export const validNo=n=>/^AZP\d{6}-\d{6}-\d{4}$/.test(n);
+export const legacyNo=n=>/^AZP\d{6}-\d{6}-\d{3}$/.test(n)&&n!=='AZP261215-093000-001';
+export const validNo=n=>legacyNo(n)||/^AZP\d{6}-\d{6}-\d{4}$/.test(n);
 export function projection(b) {
   return {number:b.number,due:due(b),stage:b.hold?0:b.stage,payments:b.stage===4?b.amounts:[]};
 }
@@ -27,7 +28,7 @@ export function ledger(db,api){
   const get=n=>read('azpBooks',n);
   async function issue(q,uid){
     const terms=plan(q), n=terms.number, id='HP'+n;
-    if(!uid||q.internalPilot||q.__backendId)throw Error('Only new quotations may be issued.');
+    if(!uid||legacyNo(n)||q.internalPilot||q.__backendId)throw Error('Only new quotations may be issued.');
     const key=Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');
     const b={...terms,key,stage:1,paid:0,amounts:[],hold:'',lastRef:'',issuer:uid,at:serverTimestamp()};
     const batch=writeBatch(db);
@@ -54,7 +55,7 @@ export function ledger(db,api){
         return seen.review?'review':'duplicate';
       }
       if(!a||a.number!==n||a.stage!==stage||a.hold) throw Error('Stage changed or on hold. Refresh Sales.');
-      const q=(await tx.get(path('quotations',id))).data();
+      const q=(await tx.get(path('quotations',a.sourceId||id))).data();
       const old=(await tx.get(sale)).data(), expect=due(a);
       if(!q?.hdfcPlan || q.quotation_number!==n || plan(q).total!==a.total || plan(q).advance!==a.advance ||
         (a.paid ? (!old||old.invoice_no!==id||old.linked_quotation_no!==n||old.received_amount!==a.paid/100||old.balance_due!==(a.total-a.paid)/100) : old))
