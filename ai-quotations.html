@@ -12,7 +12,6 @@
   <script src="/_sdk/element_sdk.js"></script>
   <script src="/_sdk/data_sdk.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet">
   <style>
     * { font-family: 'Poppins', sans-serif; }
@@ -1712,43 +1711,14 @@ A/c Name: A To Z Packers And Movers</textarea></div>
     // Format currency
     
 
-    const PAYMENT_QR_CONFIG = {
-      companyName: 'A to Z Packers & Movers',
-      phone: '9338888550',
-      upiId: 'paytmqr5cq01d@ptys'
-    };
-
-    function buildUpiPaymentString(amount = 0) {
-      const params = new URLSearchParams({
-        pa: PAYMENT_QR_CONFIG.upiId,
-        pn: PAYMENT_QR_CONFIG.companyName,
-        cu: 'INR'
-      });
-      if (Number(amount) > 0) params.set('am', String(Number(amount)));
-      return `upi://pay?${params.toString()}`;
-    }
-
-    async function generatePaymentQRDataURL(amount = 0, size = 220) {
-      if (!window.QRCode || !QRCode.toDataURL) {
-        throw new Error('QR library failed to load.');
-      }
-      return await QRCode.toDataURL(buildUpiPaymentString(amount), {
-        width: size,
-        margin: 1,
-        color: { dark: '#000000', light: '#FFFFFF' }
-      });
-    }
-
-    async function renderPreviewPaymentQR(data) {
-      const img = document.getElementById('payment-qr-preview-image');
-      if (!img) return;
-      try {
-        img.src = await generatePaymentQRDataURL(data?.total_amount || 0, 220);
-        img.style.display = 'block';
-      } catch (error) {
-        console.error(error);
-      }
-    }
+    // Company-issued HDFC QR. The payer enters the amount. Never prefill the quotation total.
+    // The embedded lossless QR was checked against the original UPI payload.
+    const PAYMENT_QR_CONFIG = Object.freeze({
+      payee: 'AZ PACKERS AND MOVERS',
+      upiId: '9338888550@hdfc',
+      label: 'HDFC Bank - Scan and enter the amount due',
+      image: 'data:image/png;base64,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'
+    });
 
 function formatCurrency(amount) {
       return 'Rs. ' + Number(amount || 0).toLocaleString('en-IN');
@@ -2018,14 +1988,14 @@ function formatCurrency(amount) {
             <div class="azp-section">
               <div class="azp-section-title">📲 PAYMENT QR CODE</div>
               <div class="azp-qr-box">
-                <div style="font-size:14px;font-weight:900;color:#1e3a5f;margin-bottom:12px;">Scan & Pay via UPI</div>
+                <div style="font-size:14px;font-weight:900;color:#1e3a5f;margin-bottom:12px;">${PAYMENT_QR_CONFIG.label}</div>
                 <div style="display:inline-block;padding:16px;border:2px solid #bfdbfe;border-radius:16px;background:#fff;box-shadow:0 6px 18px rgba(37,99,235,.18);">
-                  <img id="payment-qr-preview-image" alt="Payment QR Code" style="width:150px;height:150px;display:none;object-fit:contain;" />
+                  <img id="payment-qr-preview-image" src="${PAYMENT_QR_CONFIG.image}" alt="HDFC Bank payment QR" style="width:165px;height:165px;display:block;object-fit:contain;" />
                 </div>
                 <div style="margin-top:12px;color:#374151;font-size:12px;line-height:1.8;font-weight:800;">
-                  <div><strong>Company Name:</strong> A to Z Packers & Movers</div>
+                  <div><strong>Payee:</strong> ${PAYMENT_QR_CONFIG.payee}</div>
                   <div><strong>Phone:</strong> 9338888550</div>
-                  <div><strong>UPI ID:</strong> paytmqr5cq01d@ptys</div>
+                  <div><strong>UPI ID:</strong> ${PAYMENT_QR_CONFIG.upiId}</div>
                 </div>
               </div>
             </div>
@@ -2063,7 +2033,6 @@ function formatCurrency(amount) {
       currentPreviewData = getFormData();
       const previewHTML = generatePreviewHTML(currentPreviewData);
       document.getElementById('pdf-preview-container').innerHTML = previewHTML;
-      renderPreviewPaymentQR(currentPreviewData);
       showView('preview');
     }
 
@@ -2372,14 +2341,13 @@ function formatCurrency(amount) {
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(10);
         doc.setTextColor(...blue);
-        doc.text('Scan & Pay via UPI', pageWidth / 2, y + 7, { align: 'center' });
+        doc.text(PAYMENT_QR_CONFIG.label, pageWidth / 2, y + 7, { align: 'center' });
 
-        const qrDataUrl = await generatePaymentQRDataURL(currentPreviewData.total_amount || 0, 220);
-        doc.addImage(qrDataUrl, 'PNG', pageWidth / 2 - 15, y + 10, 30, 30);
+        doc.addImage(PAYMENT_QR_CONFIG.image, 'PNG', pageWidth / 2 - 15, y + 10, 30, 30);
 
         doc.setFontSize(7.5);
         doc.setTextColor(...darkText);
-        doc.text('Company Name: A to Z Packers & Movers | Phone: 9338888550 | UPI ID: paytmqr5cq01d@ptys', pageWidth / 2, y + 43, { align: 'center' });
+        doc.text(`Payee: ${PAYMENT_QR_CONFIG.payee} | Phone: 9338888550 | UPI ID: ${PAYMENT_QR_CONFIG.upiId}`, pageWidth / 2, y + 43, { align: 'center' });
         y += 53;
       } catch (error) {
         console.error(error);
