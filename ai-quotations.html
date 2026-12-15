@@ -657,6 +657,7 @@
 }
 @media(max-width:430px){.azp-v9-chip.azp-v9-gst{width:100%!important;justify-content:space-between!important}.azp-v9-chip.azp-v9-gst .gst-main{margin-right:auto!important}}
 </style>
+<script src="/hdfc/qr.js" defer></script>
 </head>
  <body class="h-full bg-gray-50 overflow-auto">
   <div id="app" class="w-full min-h-full">
@@ -818,8 +819,12 @@
        <h2 class="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2"><span class="w-8 h-8 bg-purple-100 rounded-lg flex items-center justify-center text-purple-600">💰</span> Payment Details</h2>
        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
-         <label class="block text-sm font-medium text-gray-700 mb-1">Booking Advance (Rs.)</label> <input type="number" id="booking_advance" value="500" min="0" class="w-full px-4 py-2.5 border border-gray-200 rounded-lg input-focus focus:border-blue-500 focus:outline-none transition-all">
+         <label class="block text-sm font-medium text-gray-700 mb-1">Booking Advance (Rs.)</label> <input type="number" id="booking_advance" value="500" min="0.01" step="0.01" required class="w-full px-4 py-2.5 border border-gray-200 rounded-lg input-focus focus:border-blue-500 focus:outline-none transition-all">
         </div>
+       </div>
+       <div class="mt-4 rounded-xl bg-emerald-50 p-3 text-emerald-900">
+         <strong>HDFC · Instalment QR</strong>
+         <p class="text-sm">New quotations use one QR for the advance, payment up to 90% and the final balance. Save to generate the QR.</p>
        </div>
       </div><!-- Items List Card -->
       <div class="bg-white rounded-xl card-shadow p-5">
@@ -1255,6 +1260,13 @@ A/c Name: A To Z Packers And Movers</textarea></div>
 
     <!-- Sales View -->
     <div id="sales-view" class="view hidden">
+      <div class="bg-white rounded-xl card-shadow p-5 mb-4">
+        <h2 class="text-xl font-semibold text-gray-800">Money Receipt · HDFC</h2>
+        <p class="text-gray-600 my-2">Confirm a bank credit or download saved receipts. Select a quotation with an instalment QR.</p>
+        <select class="border rounded-xl p-3 w-full mb-2" id="hp-number" aria-label="Instalment quotation"></select>
+        <button type="button" onclick="openHdfcSale(document.getElementById('hp-number').value)" class="px-4 py-3 bg-emerald-700 text-white rounded-xl">Payment Confirm / Receipts</button>
+        <a class="block mt-3 text-sm text-gray-600 underline" href="/hdfc/sales.html#AZP261215-093000-001" target="_blank" rel="noopener noreferrer">Internal pilot · no payments</a>
+      </div>
       <div class="grid grid-cols-1 xl:grid-cols-5 gap-6">
         <div class="xl:col-span-3 space-y-6">
           <div class="bg-white rounded-xl card-shadow p-5">
@@ -1704,7 +1716,8 @@ A/c Name: A To Z Packers And Movers</textarea></div>
       const hour = date.getHours().toString().padStart(2, '0');
       const minute = date.getMinutes().toString().padStart(2, '0');
       const second = date.getSeconds().toString().padStart(2, '0');
-      const random = Math.floor(Math.random() * 1000).toString().padStart(3, '0');
+      const digits = 4;
+      const random = String(crypto.getRandomValues(new Uint32Array(1))[0] % (10**digits)).padStart(digits, '0');
       return `AZP${year}${month}${day}-${hour}${minute}${second}-${random}`;
     }
 
@@ -1749,13 +1762,13 @@ function formatCurrency(amount) {
       const electrificationAmount = electrificationRequired ? (parseInt(document.getElementById('electrification_amount').value) || 0) : 0;
       const gstPercentage = parseInt(document.getElementById('gst_percentage').value) || 0;
       const transitInsurance = parseInt(document.getElementById('transit_insurance').value) || 0;
-      const bookingAdvance = parseInt(document.getElementById('booking_advance').value) || 0;
+      const bookingAdvance = Number(document.getElementById('booking_advance').value);
       
-      const baseAmount = getEffectiveBaseAmount(vehicleType, distance, manualAmount);
-      const subtotal = baseAmount + electrificationAmount + transitInsurance;
+      const baseAmount = Math.round(getEffectiveBaseAmount(vehicleType, distance, manualAmount)*100)/100;
+      const subtotal = Math.round((baseAmount + electrificationAmount + transitInsurance)*100)/100;
       const gstAmount = Math.round(subtotal * gstPercentage / 100);
-      const totalAmount = subtotal + gstAmount;
-      const balanceAmount = totalAmount - bookingAdvance;
+      const totalAmount = Math.round((subtotal + gstAmount)*100)/100;
+      const balanceAmount = Math.round((totalAmount - bookingAdvance)*100)/100;
       
       const items = getItems();
       const transitProvided = document.getElementById('transit_provided').value === 'yes';
@@ -1764,6 +1777,7 @@ function formatCurrency(amount) {
         quotation_number: generateQuotationNumber(),
         customer_name: document.getElementById('customer_name').value.trim(),
         party_mobile: document.getElementById('party_mobile').value.trim(),
+        customer_gst_number: (document.getElementById('customer_gst_number')?.value||'').trim().toUpperCase(),
         from_location: document.getElementById('from_location').value.trim(),
         to_location: document.getElementById('to_location').value.trim(),
         service_type: document.getElementById('service_type').value.trim(),
@@ -1786,6 +1800,7 @@ function formatCurrency(amount) {
         gst_percentage: gstPercentage,
         gst_amount: gstAmount,
         total_amount: totalAmount,
+        hdfcPlan:true,
         booking_advance: bookingAdvance,
         balance_amount: balanceAmount,
         items: items,
@@ -1798,8 +1813,19 @@ function formatCurrency(amount) {
       };
     }
 
+    function instalmentTerms(q) {
+      const total = Math.round(q.total_amount*100), advance = Math.round(q.booking_advance*100);
+      const target = Math.floor((total*9+5)/10);
+      return [
+        'Booking advance: '+formatCurrency(advance/100)+'. '+(target>advance ?
+          'At loading, pay '+formatCurrency((target-advance)/100)+' to reach 90%.' : 'This covers 90%.'),
+        'Final balance: '+formatCurrency((total-target)/100)+'. Use the same QR after each payment is confirmed.'
+      ];
+    }
+
     // Generate HTML preview
     function generatePreviewHTML(data) {
+      const qrHint=data.__backendId?'Use Download PDF on the issuing device for this quotation’s payment QR.':'Save the quotation to create the payment QR.';
       const config = window.elementSdk?.config || defaultConfig;
       const companyName = config.company_name || defaultConfig.company_name;
       const tagline = config.tagline || defaultConfig.tagline;
@@ -1925,6 +1951,7 @@ function formatCurrency(amount) {
                 <p style="margin:0 0 7px 0;color:#92400e;font-size:12px;font-weight:900;">CUSTOMER</p>
                 <p style="margin:0;color:#1e3a5f;font-size:18px;font-weight:900;">${data.customer_name}</p>
                 ${data.party_mobile ? `<p style="margin:7px 0 0 0;color:#374151;font-size:13px;font-weight:800;">Mobile: ${data.party_mobile}</p>` : ''}
+                ${data.customer_gst_number ? `<p style="margin:7px 0 0 0;color:#374151;font-size:13px;font-weight:800;">Customer GSTIN: ${data.customer_gst_number}</p>` : ''}
               </div>
             </div>
 
@@ -1959,6 +1986,7 @@ function formatCurrency(amount) {
               <div class="azp-section-title">💰 PRICING DETAILS</div>
               <table class="azp-table">
                 <tr><td class="azp-label">Base Amount (Transport + Packing + Loading/Unloading)</td><td class="azp-value" style="text-align:right;">${formatCurrency(data.base_amount)}</td></tr>
+                <tr><td class="azp-label">Electrification Required</td><td class="azp-value" style="text-align:right;">${data.electrification_required ? 'Yes' : 'No'}</td></tr>
                 ${data.electrification_required ? `<tr><td class="azp-label">Electrification Charges</td><td class="azp-value" style="text-align:right;">${formatCurrency(data.electrification_amount)}</td></tr>` : ''}
                 ${((data.transit_insurance || data.pranjeet_insurance || 0) > 0) ? `<tr><td class="azp-label">Transit Insurance</td><td class="azp-value" style="text-align:right;">${formatCurrency(data.transit_insurance || data.pranjeet_insurance || 0)}</td></tr>` : ''}
                 ${data.gst_percentage > 0 ? `<tr><td class="azp-label">GST (${data.gst_percentage}%)</td><td class="azp-value" style="text-align:right;">${formatCurrency(data.gst_amount)}</td></tr>` : ''}
@@ -1977,8 +2005,8 @@ function formatCurrency(amount) {
             <div class="azp-terms">
               <h4>⚠️ Terms & Conditions</h4>
               <ul>
-                <li>90% payment at the loading point, 5% after unloading is completed, and the remaining 5% before the electrification work. Subject to electrification being included in the quotation.</li>
-                <li>OR: 100% payment at loading point ONLY for sharing/partly basis consignment.</li>
+                ${data.hdfcPlan ? instalmentTerms(data).map(t=>'<li>'+t+'</li>').join('') : `<li>90% payment at the loading point, 5% after unloading is completed, and the remaining 5% before the electrification work. Subject to electrification being included in the quotation.</li>
+                <li>OR: 100% payment at loading point ONLY for sharing/partly basis consignment.</li>`}
                 <li>All payment transactions should be made online.</li>
                 <li>Extra items may result in additional charges.</li>
                 <li>We will refund your full payment if the AC cannot be installed or uninstalled due to unsuitable conditions. However, if extra effort is needed at the location either during removal or installation, additional charges may apply depending on the situation.</li>
@@ -1987,7 +2015,7 @@ function formatCurrency(amount) {
 
             <div class="azp-section">
               <div class="azp-section-title">📲 PAYMENT QR CODE</div>
-              <div class="azp-qr-box">
+              ${data.hdfcPlan ? '<p class="azp-qr-box">'+qrHint+'</p>' : `              <div class="azp-qr-box">
                 <div style="font-size:14px;font-weight:900;color:#1e3a5f;margin-bottom:12px;">${PAYMENT_QR_CONFIG.label}</div>
                 <div style="display:inline-block;padding:16px;border:2px solid #bfdbfe;border-radius:16px;background:#fff;box-shadow:0 6px 18px rgba(37,99,235,.18);">
                   <img id="payment-qr-preview-image" src="${PAYMENT_QR_CONFIG.image}" alt="HDFC Bank payment QR" style="width:165px;height:165px;display:block;object-fit:contain;" />
@@ -1998,6 +2026,7 @@ function formatCurrency(amount) {
                   <div><strong>UPI ID:</strong> ${PAYMENT_QR_CONFIG.upiId}</div>
                 </div>
               </div>
+`}
             </div>
 
             <div class="azp-footer">
@@ -2013,6 +2042,13 @@ function formatCurrency(amount) {
     // Preview quotation
 
     function validateAmountInputs() {
+      {
+        const q=getFormData(), a=Math.round(q.booking_advance*100), t=Math.round(q.total_amount*100);
+        if(!Number.isSafeInteger(a)||a<1||a>Math.floor((9*t+5)/10)||!Number.isSafeInteger(t)||t<100){
+          showToast('Enter an advance above zero and up to 90% of the quotation.','error');return false;
+        }
+
+      }
       const distance = parseFloat(document.getElementById('distance_km').value) || 0;
       const manualAmount = parseInt(document.getElementById('manual_amount').value) || 0;
       if (distance <= 0 && manualAmount <= 0) {
@@ -2043,7 +2079,7 @@ function formatCurrency(amount) {
       }
 
       try {
-        if (!lastGeneratedPdfBlob) {
+        { // Always regenerate for the currently selected quotation.
           const ok = await downloadPDF(true);
           if (!ok || !lastGeneratedPdfBlob) return;
         }
@@ -2080,7 +2116,14 @@ function formatCurrency(amount) {
 
     // Download PDF - Beautiful Colorful Quotation Output
     async function downloadPDF(prepareOnly = false) {
-      if (!currentPreviewData) {
+      const pdfQuote=currentPreviewData;
+      if(pdfQuote?.internalPilot || pdfQuote?.quotation_number==='AZP261215-093000-001'){
+        showToast('Open the internal pilot in Sales for the test PDF.', 'error');return false;
+      }
+      if(pdfQuote?.hdfcPlan && !pdfQuote.__backendId){
+        showToast('Use Generate & Save PDF to issue the quotation and payment QR.', 'error');return false;
+      }
+      if (!pdfQuote) {
         showToast('No quotation data available for PDF.', 'error');
         return false;
       }
@@ -2223,29 +2266,31 @@ function formatCurrency(amount) {
       doc.setFontSize(8);
       doc.setTextColor(...blue);
       doc.text('QUOTATION DETAILS', margin + 4, y + 6);
-      doc.text(`No: ${currentPreviewData.quotation_number}`, margin + 4, y + 13);
-      doc.text(`Date: ${formatDate(currentPreviewData.quotation_date)}`, margin + 4, y + 19);
-      doc.text(`Valid Till: ${formatDate(currentPreviewData.valid_till)}`, margin + 4, y + 25);
+      doc.text(`No: ${pdfQuote.quotation_number}`, margin + 4, y + 13);
+      doc.text(`Date: ${formatDate(pdfQuote.quotation_date)}`, margin + 4, y + 19);
+      doc.text(`Valid Till: ${formatDate(pdfQuote.valid_till)}`, margin + 4, y + 25);
 
       doc.setTextColor(146, 64, 14);
       doc.text('CUSTOMER', margin + cardW + 10, y + 6);
       doc.setFontSize(10);
       doc.setTextColor(...blue);
-      doc.text(String(currentPreviewData.customer_name || ''), margin + cardW + 10, y + 14);
+      doc.text(String(pdfQuote.customer_name || ''), margin + cardW + 10, y + 14);
       doc.setFontSize(8);
       doc.setTextColor(...darkText);
-      doc.text(`Mobile: ${currentPreviewData.party_mobile || ''}`, margin + cardW + 10, y + 22);
+      doc.text(`Mobile: ${pdfQuote.party_mobile || ''}`, margin + cardW + 10, y + 22);
+      if (pdfQuote.customer_gst_number) doc.text(`Customer GSTIN: ${pdfQuote.customer_gst_number}`, margin + cardW + 10, y + 29);
       y += 37;
 
       sectionTitle('SERVICE DETAILS', 'SERVICE');
-      tableRow('Service Type', currentPreviewData.service_type);
-      tableRow('From Location', currentPreviewData.from_location);
-      tableRow('To Location', currentPreviewData.to_location);
+      if (pdfQuote.isRevision) tableRow('Revised Quotation - Original', pdfQuote.originalQuotationId || '');
+      tableRow('Service Type', pdfQuote.service_type);
+      tableRow('From Location', pdfQuote.from_location);
+      tableRow('To Location', pdfQuote.to_location);
       y += 5;
 
-      if (currentPreviewData.items && currentPreviewData.items.length > 0) {
+      if (pdfQuote.items && pdfQuote.items.length > 0) {
         sectionTitle('ITEM LIST', 'ITEMS');
-        const itemLines = currentPreviewData.items.map(item => '• ' + (item.name || item.summary || '')).join('\\n');
+        const itemLines = pdfQuote.items.map(item => '• ' + (item.name || item.summary || '')).join('\\n');
         const lines = doc.splitTextToSize(itemLines, contentWidth - 8);
         const boxH = Math.max(12, lines.length * 5 + 6);
         checkPageBreak(boxH + 4);
@@ -2258,31 +2303,32 @@ function formatCurrency(amount) {
         y += boxH + 5;
       }
 
-      if (currentPreviewData.transit_provided) {
+      if (pdfQuote.transit_provided) {
         sectionTitle('TRANSIT DETAILS', 'TRANSIT');
-        tableRow('Estimated Transit Time', currentPreviewData.transit_time || 'To be confirmed');
-        tableRow('Tracking', currentPreviewData.tracking || 'N/A');
-        tableRow('Delivery Type', currentPreviewData.delivery_type || 'N/A');
+        tableRow('Estimated Transit Time', pdfQuote.transit_time || 'To be confirmed');
+        tableRow('Tracking', pdfQuote.tracking || 'N/A');
+        tableRow('Delivery Type', pdfQuote.delivery_type || 'N/A');
         y += 5;
       }
 
       sectionTitle('PRICING DETAILS', 'PRICE');
-      tableRow('Base Amount', money(currentPreviewData.base_amount), { alignRight: true });
-      if (Number(currentPreviewData.electrification_amount || 0) > 0) {
-        tableRow('Electrification Charges', money(currentPreviewData.electrification_amount), { alignRight: true });
+      tableRow('Base Amount', money(pdfQuote.base_amount), { alignRight: true });
+      tableRow('Electrification Required', pdfQuote.electrification_required ? 'Yes' : 'No');
+      if (pdfQuote.electrification_required && Number(pdfQuote.electrification_amount || 0) > 0) {
+        tableRow('Electrification Charges', money(pdfQuote.electrification_amount), { alignRight: true });
       }
-      if (Number(currentPreviewData.transit_insurance || currentPreviewData.pranjeet_insurance || 0) > 0) {
-        tableRow('Transit Insurance', money(currentPreviewData.transit_insurance || currentPreviewData.pranjeet_insurance || 0), { alignRight: true });
+      if (Number(pdfQuote.transit_insurance || pdfQuote.pranjeet_insurance || 0) > 0) {
+        tableRow('Transit Insurance', money(pdfQuote.transit_insurance || pdfQuote.pranjeet_insurance || 0), { alignRight: true });
       }
-      if (Number(currentPreviewData.gst_amount || 0) > 0) {
-        tableRow(`GST (${currentPreviewData.gst_percentage || 0}%)`, money(currentPreviewData.gst_amount), { alignRight: true });
+      if (Number(pdfQuote.gst_amount || 0) > 0) {
+        tableRow(`GST (${pdfQuote.gst_percentage || 0}%)`, money(pdfQuote.gst_amount), { alignRight: true });
       }
-      tableRow('TOTAL AMOUNT', money(currentPreviewData.total_amount), { alignRight: true, highlight: true, fontSize: 9, height: 10 });
+      tableRow('TOTAL AMOUNT', money(pdfQuote.total_amount), { alignRight: true, highlight: true, fontSize: 9, height: 10 });
       y += 5;
 
       sectionTitle('PAYMENT DETAILS', 'PAYMENT');
-      tableRow('Booking Advance', money(currentPreviewData.booking_advance), { alignRight: true });
-      tableRow('Balance Amount', money(currentPreviewData.balance_amount), { alignRight: true, highlight: true, fontSize: 9, height: 10 });
+      tableRow('Booking Advance', money(pdfQuote.booking_advance), { alignRight: true });
+      tableRow('Balance Amount', money(pdfQuote.balance_amount), { alignRight: true, highlight: true, fontSize: 9, height: 10 });
       y += 5;
 
       sectionTitle('DESCRIPTION', 'NOTE');
@@ -2312,8 +2358,10 @@ function formatCurrency(amount) {
       doc.text('TERMS & CONDITIONS', margin + 7, y + 8);
 
       const terms = [
+        ...(pdfQuote.hdfcPlan ? instalmentTerms(pdfQuote) : [
         '90% payment at the loading point, 5% after unloading is completed, and the remaining 5% before the electrification work. Subject to electrification being included in the quotation.',
         'OR: 100% payment at loading point ONLY for sharing/partly basis consignment.',
+        ]),
         'All payment transactions should be made online.',
         'Extra items may result in additional charges.',
         'We will refund your full payment if the AC cannot be installed or uninstalled due to unsuitable conditions. However, if extra effort is needed at the location either during removal or installation, additional charges may apply depending on the situation.'
@@ -2332,7 +2380,8 @@ function formatCurrency(amount) {
 
       // Payment QR Code
       try {
-        checkPageBreak(58);
+        const payment = pdfQuote.hdfcPlan ? await (await import('/hdfc/pay/quote.js')).qr(pdfQuote) : PAYMENT_QR_CONFIG;
+        checkPageBreak(88);
         sectionTitle('PAYMENT QR CODE', 'UPI');
         doc.setFillColor(239, 246, 255);
         doc.setDrawColor(191, 219, 254);
@@ -2341,16 +2390,18 @@ function formatCurrency(amount) {
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(10);
         doc.setTextColor(...blue);
-        doc.text(PAYMENT_QR_CONFIG.label, pageWidth / 2, y + 7, { align: 'center' });
+        doc.text(payment.label, pageWidth / 2, y + 7, { align: 'center' });
 
-        doc.addImage(PAYMENT_QR_CONFIG.image, 'PNG', pageWidth / 2 - 15, y + 10, 30, 30);
+        doc.addImage(payment.image, 'PNG', pageWidth / 2 - 15, y + 10, 30, 30);
 
         doc.setFontSize(7.5);
         doc.setTextColor(...darkText);
-        doc.text(`Payee: ${PAYMENT_QR_CONFIG.payee} | Phone: 9338888550 | UPI ID: ${PAYMENT_QR_CONFIG.upiId}`, pageWidth / 2, y + 43, { align: 'center' });
+        if(payment.url) doc.link(pageWidth / 2 - 15, y + 10, 30, 30, {url:payment.url});
+        doc.text(payment.url ? 'Tap the QR or scan it with your phone camera. Already paid? Wait for confirmation.' : `Payee: ${payment.payee} | Phone: 9338888550 | UPI ID: ${payment.upiId}`, pageWidth / 2, y + 43, { align: 'center' });
         y += 53;
       } catch (error) {
-        console.error(error);
+        showToast('QR unavailable. Use the original browser or ask the owner to download the quotation in Sales.', 'error');
+        return false;
       }
 
       // Footer
@@ -2365,7 +2416,7 @@ function formatCurrency(amount) {
       doc.setTextColor(255, 236, 179);
       doc.text(tagline, pageWidth / 2, y + 11, { align: 'center' });
 
-      const fileName = `Quotation_${(currentPreviewData.customer_name || 'Customer').replace(/\\s+/g, '_')}_${currentPreviewData.quotation_number}.pdf`;
+      const fileName = `${pdfQuote.hdfcPlan?'HDFC_Instalments_':''}Quotation_${(pdfQuote.customer_name || 'Customer').replace(/\\s+/g, '_')}_${pdfQuote.quotation_number}.pdf`;
       lastGeneratedPdfBlob = doc.output('blob');
       lastGeneratedPdfName = fileName;
       if (!prepareOnly) {
@@ -2387,7 +2438,9 @@ function formatCurrency(amount) {
     }
 
 
-    // Form submission
+    // Form submission — FAST/Safe flow:
+    // 1) save quotation to Firestore first, 2) confirm to user immediately,
+    // 3) run item-list, inventory cleanup, PDF and SMS as post-save tasks.
     document.getElementById('quotation-form').addEventListener('submit', async (e) => {
       e.preventDefault();
 
@@ -2404,19 +2457,6 @@ function formatCurrency(amount) {
       const formData = getFormData();
       currentPreviewData = formData;
 
-      // Generate/download PDF first. Previously Firebase was awaited first, which could
-      // make mobile browsers block the later automatic download even though Firebase saved.
-      const pdfOk = await downloadPDF();
-      if (!pdfOk) {
-        showToast('PDF could not be generated. Quotation was not cleared; please try again.', 'error');
-        if (submitButton) {
-          submitButton.disabled = false;
-          submitButton.innerHTML = originalButtonHtml;
-          submitButton.classList.remove('opacity-70', 'cursor-wait');
-        }
-        return;
-      }
-
       let remoteSaved = false;
 
       // Save the same quotation data to Firebase after PDF generation.
@@ -2424,6 +2464,10 @@ function formatCurrency(amount) {
         try {
           const firebaseId = await window.saveQuotationToFirebase(formData);
           remoteSaved = true;
+          formData.__backendId=firebaseId;
+          currentPreviewData=formData;
+          downloadPDF().then(ok=>{if(!ok)showToast('Saved. Download the PDF from History or Sales.', 'error')})
+            .catch(()=>showToast('Saved. Download the PDF from History or Sales.', 'error'));
 
           // Show the confirmed record immediately. The real-time listener will
           // reconcile it with Firestore without making the successful save depend
@@ -2605,6 +2649,7 @@ function formatCurrency(amount) {
 
     // Render history
     function renderHistory() {
+      refreshHdfcSales();
       if (document.getElementById('history-view')?.classList.contains('hidden')) return;
       const container = document.getElementById('history-list');
 
@@ -2686,6 +2731,8 @@ function formatCurrency(amount) {
     }
 
     function viewQuotation(id) {
+      if(findQuotationById(id)?.internalPilot){showView('sales');return;}
+      lastGeneratedPdfBlob=null;
       const quotation = findQuotationById(id);
       if (quotation) {
         currentPreviewData = {
@@ -2699,6 +2746,7 @@ function formatCurrency(amount) {
     }
 
     function editQuotation(id) {
+      if(findQuotationById(id)?.hdfcPlan){showToast('Existing payment terms are locked. Review this record in Sales first.','error');return;}
       const quotation = findQuotationById(id);
       if (!quotation) return;
 
@@ -3265,6 +3313,8 @@ function formatCurrency(amount) {
     }
 
     function fillSaleFormFromQuotation(quotation) {
+      if(quotation?.internalPilot){showView('sales');return;}
+      if(quotation?.hdfcPlan){showView('sales');document.getElementById('hp-number').value=quotation.quotation_number;return;}
       if (!quotation) return;
       const breakup = autoDistributeBaseAmount(quotation.base_amount || quotation.total_amount || 0);
       document.getElementById('sale_invoice_no').value = generateInvoiceNumber();
@@ -3498,7 +3548,19 @@ function formatCurrency(amount) {
       ], s.from_location, s.to_location, term));
     }
 
+    function openHdfcSale(n) {
+      if(!/^AZP[0-9]{6}-[0-9]{6}-[0-9]{4}$/.test(n))return showToast('Select a saved HDFC instalment quotation.', 'error');
+      window.open('/hdfc/pay/sales.html#'+n,'_blank','noopener,noreferrer');
+    }
+    function refreshHdfcSales(){
+      const list=document.getElementById('hp-number'); if(!list)return;
+      const prev=list.value;
+      const records=quotations.filter(q=>q.hdfcPlan && !q.internalPilot && q.__backendId==='HP'+q.quotation_number).sort((a,b)=>a.quotation_number.localeCompare(b.quotation_number));
+      list.replaceChildren(new Option('Select quotation',''),...records.reverse().map(q=>new Option(q.quotation_number+' · '+q.customer_name+' · '+formatCurrency(q.total_amount),q.quotation_number)));
+      if(prev)list.value=prev;
+    }
     function renderSalesHistory() {
+      refreshHdfcSales();
       if (document.getElementById('sales-view')?.classList.contains('hidden')) return;
       const container = document.getElementById('sales-list');
       const countBadge = document.getElementById('sales-count-badge');
@@ -3530,7 +3592,8 @@ function formatCurrency(amount) {
               </div>
               <div class="flex flex-col gap-2">
                 <button onclick="viewSaleBill('${saleId}')" class="px-3 py-1.5 bg-gray-100 text-gray-700 rounded-lg text-sm hover:bg-gray-200 transition-all">View</button>
-                <button onclick="reuseSaleBill('${saleId}')" class="px-3 py-1.5 bg-blue-50 text-blue-600 rounded-lg text-sm hover:bg-blue-100 transition-all">Reuse</button>
+                ${s.hdfcPlan && /^AZP[0-9]{6}-[0-9]{6}-[0-9]{4}$/.test(s.linked_quotation_no) ?
+                  `<button type="button" class="px-3 py-2 bg-emerald-700 text-white rounded-lg" onclick="openHdfcSale('${s.linked_quotation_no}')">Money Receipt · ${s.receipt_stages?.length||0} PDF</button>` : `                <button onclick="reuseSaleBill('${saleId}')" class="px-3 py-1.5 bg-blue-50 text-blue-600 rounded-lg text-sm hover:bg-blue-100 transition-all">Reuse</button>`}
               </div>
             </div>
           </div>
@@ -3551,6 +3614,7 @@ function formatCurrency(amount) {
     }
 
     function reuseSaleBill(id) {
+      if(findSaleById(id)?.hdfcPlan){showToast('Open Money Receipt for instalment payments.', 'error');return;}
       const sale = findSaleById(id);
       if (!sale) return;
       document.getElementById('sale_invoice_no').value = generateInvoiceNumber();
@@ -3742,6 +3806,9 @@ function formatCurrency(amount) {
     }
 
     document.getElementById('sale-form').addEventListener('submit', async (e) => {
+      if(quotations.some(q=>q.hdfcPlan && q.quotation_number===document.getElementById('sale_linked_quotation_no').value.trim())){
+        e.preventDefault();showToast('Use Payment Confirm in Money Receipt.', 'error');return;
+      }
       e.preventDefault();
       const saleData = getSaleFormData();
       if (!saleData.customer_name) {
@@ -4855,6 +4922,7 @@ function formatCurrency(amount) {
 
     // Delete quotation
     async function deleteQuotation(id) {
+      if(findQuotationById(id)?.hdfcPlan){showToast('Keep instalment records for reconciliation.','error');return;}
       const quotation = findQuotationById(id);
       if (!quotation) return;
 
@@ -4973,6 +5041,7 @@ function formatCurrency(amount) {
   }
 
   window.saveQuotationToFirebase = async function(formData) {
+    if(formData.hdfcPlan) return (await import('/hdfc/pay/quote.js')).save(formData);
     const payload = normalizeQuotationPayload(formData);
     const createdKey = Date.parse(payload.created_at || payload.createdAt || '') || Date.now();
     const id = safeDocId(`${payload.quotation_number || 'AZP'}_${createdKey}`);
@@ -7333,6 +7402,7 @@ function installSaveWrapper(){
     payload.electrificationAmount = elecAmt;
 
     const createdKey = Date.parse(payload.created_at || payload.createdAtText || '') || Date.now();
+    if(formData.hdfcPlan)return (await import('/hdfc/pay/quote.js')).save(payload);
     const quoteDocId = safeId(qno + '_' + createdKey);
     let lastError = null;
 
