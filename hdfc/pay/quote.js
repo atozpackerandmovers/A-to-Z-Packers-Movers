@@ -2,9 +2,9 @@ import {store,issuer,paymentOrigin} from './session.js';
 import {legacyNo,validNo,plan} from './ledger.js';
 const ticket=new Map();
 export async function save(q) {
-  plan(q);
+  const terms=plan(q);
   const answer=await store.issue(q,await issuer());
-  ticket.set(q.quotation_number,answer.key);
+  ticket.set(q.quotation_number,{...terms,key:answer.key});
   return answer.id;
 }
 export async function qr(q) {
@@ -14,13 +14,15 @@ export async function qr(q) {
     const b=await store.get(n);
     if(!b?.sourceId||b.sourceId!==q.__backendId)throw Error('Open this quotation from Sales.');
   }
-  let key=ticket.get(n);
-  if(!key){
+  let b=ticket.get(n);
+  if(!b){
     await issuer();
-    const b=await store.read('azpTickets',n);
-    if(b?.number!==n||b.total!==plan(q).total||b.advance!==plan(q).advance)throw Error('Check the original quotation.');
-    key=b.key;
+    b=await store.read('azpTickets',n);
   }
+  const terms=plan(q);
+  if(b?.number!==n || b.total!==terms.total || b.advance!==terms.advance ||
+     b.paymentPlan!==terms.paymentPlan) throw Error('Check the original quotation.');
+  const key=b.key;
   if(!/^[a-f0-9]{64}$/.test(key))throw Error('Payment code unavailable.');
   const url=paymentOrigin+'/hdfc/pay/#'+key;
   return {url,image:await window.AzpQRCode.toDataURL(url,{width:440,margin:4,errorCorrectionLevel:'M'}),
