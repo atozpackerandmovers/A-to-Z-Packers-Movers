@@ -900,6 +900,10 @@
      <div class="mb-4 flex flex-wrap gap-3 justify-center no-print">
       <button onclick="showView('form', true)" class="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg font-medium hover:bg-gray-300 transition-all"> ← Back to Form </button> <button onclick="downloadPDF()" class="px-6 py-2 btn-primary text-white rounded-lg font-medium transition-all"> 📥 Download PDF </button> <button onclick="shareQuotation()" class="px-4 py-2 bg-emerald-600 text-white rounded-lg font-medium hover:bg-emerald-700 transition-all"> 📤 Share </button> <button onclick="window.print()" class="px-4 py-2 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 transition-all"> 🖨️ Print </button>
      </div>
+     <div id="owner-copy" hidden class="no-print mb-4 text-center">
+      <a id="owner-copy-link" class="inline-block px-4 py-3 bg-teal-800 text-white rounded-lg font-medium" target="_blank" rel="noopener noreferrer">Download on another device · Owner</a>
+      <p id="owner-copy-help" role="status" class="mt-2 text-sm text-gray-700"></p>
+     </div>
      <div id="pdf-preview-container" class="pdf-preview rounded-xl overflow-hidden card-shadow"></div>
     </div><!-- History View -->
     <div id="history-view" class="view hidden">
@@ -1900,7 +1904,7 @@ function formatCurrency(amount) {
 
     // Generate HTML preview
     function generatePreviewHTML(data) {
-      const qrHint=data.__backendId?'Use Download PDF on the issuing device for this quotation’s payment QR.':'Save the quotation to create the payment QR.';
+      const qrHint=data.__backendId?'Use Download PDF in the original browser. On another device, the owner can retrieve the saved QR.':'Save the quotation to create the payment QR.';
       const config = window.elementSdk?.config || defaultConfig;
       const companyName = config.company_name || defaultConfig.company_name;
       const tagline = config.tagline || defaultConfig.tagline;
@@ -2202,6 +2206,25 @@ function formatCurrency(amount) {
     }
 
 
+    function setOwnerCopy(q, failed = false) {
+      const wrap = document.getElementById('owner-copy');
+      const link = document.getElementById('owner-copy-link');
+      const help = document.getElementById('owner-copy-help');
+      wrap.hidden = true;
+      link.removeAttribute('href');
+      help.textContent = '';
+      const n = q?.quotation_number;
+      if (!q?.hdfcPlan || q.internalPilot || !/^AZP[0-9]{6}-[0-9]{6}-[0-9]{4}$/.test(n) ||
+          q.__backendId !== 'HP' + n || !['90_10','100'].includes(q.paymentPlan)) return false;
+      link.href = '/hdfc/pay/reprint.html#' + n;
+      help.textContent = failed
+        ? 'This browser could not prepare the PDF. Check your connection or use the owner button above to retrieve the saved QR.'
+        : 'Use the owner’s Google account for a copy with the original payment QR.';
+      wrap.hidden = false;
+      if (failed) link.focus();
+      return true;
+    }
+
     // Download PDF - Beautiful Colorful Quotation Output
     async function downloadPDF(prepareOnly = false) {
       const pdfQuote=currentPreviewData;
@@ -2233,7 +2256,9 @@ function formatCurrency(amount) {
           const payment = await (await import('/hdfc/pay/quote.js')).qr(pdfQuote);
           doc = renderGreen(jsPDF, pdfQuote, payment);
         } catch (error) {
-          showToast('Cannot prepare the quotation. Check the saved payment plan and QR in Sales.', 'error');
+          if (pdfQuote === currentPreviewData && !setOwnerCopy(pdfQuote, true)) {
+            showToast('Could not verify the saved quotation. Check the payment plan in Sales.', 'error');
+          }
           return false;
         }
       } else {
@@ -2683,6 +2708,7 @@ function formatCurrency(amount) {
       }
       document.querySelectorAll('.view').forEach(v => v.classList.add('hidden'));
       document.getElementById(`${viewName}-view`).classList.remove('hidden');
+      if (viewName === 'preview') setOwnerCopy(currentPreviewData);
       
       document.querySelectorAll('.nav-btn').forEach(btn => {
         if (btn.dataset.view === viewName) {
