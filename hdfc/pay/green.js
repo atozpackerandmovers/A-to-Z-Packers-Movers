@@ -16,9 +16,19 @@ const itemText=item=>{
 export function renderGreen(jsPDF,q,payment) {
   requirePlan(q.paymentPlan);
   if(!payment?.url || !payment.image) throw Error('Quotation payment link required.');
+  return render(jsPDF,q,payment);
+}
+
+export function renderEstimate(jsPDF,q){
+  if(!q.isRevision || !q.revisedFromQuotationId)throw Error('Choose an original quotation.');
+  requirePlan(q.paymentPlan);
+  return render(jsPDF,q,null);
+}
+
+function render(jsPDF,q,payment){
   const d=new jsPDF({unit:'pt',format:'a4',compress:true});
   const items=q.items?.length?q.items:JSON.parse(q.items_json||'[]');
-  const num=q.quotation_number, title='A TO Z Packers & Movers Pvt. Ltd.';
+  const num=payment?q.quotation_number:'Ref. '+q.revisedFromQuotationId, title='A TO Z Packers & Movers Pvt. Ltd.';
   const font=(size,bold)=>d.setFont('helvetica',bold?'bold':'normal').setFontSize(size);
   const text=(s,x,y,size=11,bold=false,color=ink,max=520,align='left')=>{
     font(size,bold);
@@ -40,7 +50,8 @@ export function renderGreen(jsPDF,q,payment) {
     text(title,x,first?41:33,24,true,'#ffffff',555-x);
     text('H. O. 211 Deula Sahi, Tulasipur, Cuttack | Mobile: +91-933-8888-550 | Landline: 0671-3554640',x,first?62:54,10,false,'#ffffff',558-x);
     if(first)text('GSTIN: 21BBTPS3094R2ZN | State: 21-Odisha',x,81,10.6,true,'#c8f9e7');
-    text(first?'QUOTATION':'QUOTATION   /   '+num,39,h+27,10,true,green);
+    const label=!payment?'REVISED ESTIMATE':q.isRevision?'REVISED QUOTATION':'QUOTATION';
+    text(first?label:label+'   /   '+num,39,h+27,10,true,green,245);
     text(first?num:q.customer_name,556,h+27,10,true,green,260,'right');
   }
   const newPage=()=>{d.addPage();header()};
@@ -49,7 +60,7 @@ export function renderGreen(jsPDF,q,payment) {
   const city=s=>s.split(',')[0];
   const route=city(from)+'   to   '+city(to);
   text(route,39,159,27,true,ink,517);
-  text(q.service_type,39,182,12,false,muted,320);
+  text(q.service_type+(q.isRevision && q.vehicle_label?'   |   '+q.vehicle_label:''),39,182,12,false,muted,320);
   text(items.length+' entries',556,182,11,true,green,150,'right');
   box(39,198,517,119,green,10);
   text('TOTAL AMOUNT',56,233,10,true,'#cafaf0');
@@ -78,7 +89,15 @@ export function renderGreen(jsPDF,q,payment) {
   columns([['FROM LOCATION',from],['TO LOCATION',to]],266);
   if(q.transit_provided)columns([['ESTIMATED TRANSIT TIME',q.transit_time||'To be confirmed'],['TRACKING',q.tracking||'N/A'],['DELIVERY TYPE',q.delivery_type||'N/A']],178);
   rule(y-13);
+  if(q.isRevision){
+    text('Revises '+q.revisedFromQuotationId+(payment?'   |   Use only this version for payment.':''),39,y+2,10.5,true,green,517);
+    y+=20;
+  }
   const charges=['Base amount  '+money(q.base_amount),'Electrification  '+(q.electrification_required?money(q.electrification_amount):'No')];
+  if(q.isRevision && +q.revision_discount>0){
+    charges[0]='Shifting before discount  '+money(+q.base_amount + +q.revision_discount);
+    charges.splice(1,0,'Discount   - '+money(q.revision_discount));
+  }
   if(+q.transit_insurance||+q.pranjeet_insurance)charges.push('Transit insurance  '+money(q.transit_insurance||q.pranjeet_insurance));
   if(+q.gst_amount)charges.push('GST ('+q.gst_percentage+'%)  '+money(q.gst_amount));
   charges.forEach((v,i)=>text(v,39+266*(i%2),y+6+19*Math.floor(i/2),11,false,ink,250));
@@ -86,7 +105,7 @@ export function renderGreen(jsPDF,q,payment) {
   text('Including packing, loading, unloading and transportation services.',39,y,10,false,muted);
   if(y>550){newPage();y=115}
   y=Math.max(582,y+29);
-  text('Payment details',39,y,18,true);
+  text(payment?'Payment details':'Proposed payment terms',39,y,18,true);
   text(q.paymentPlan==='100'?'100% AT LOADING':'90% AT LOADING   /   10% AT UNLOADING',556,y,10,true,green,270,'right');
   y+=13;box(39,y,517,158,pale,9);
   const advance=Math.round(q.booking_advance*100), total=Math.round(q.total_amount*100);
@@ -94,6 +113,7 @@ export function renderGreen(jsPDF,q,payment) {
     text(label,57,y+34+i*33,12,true);
     text(money(v/100),391,y+34+i*33,16,true,green,161,'right');
   });
+  if(payment){
   text('HDFC Bank  |  Scan or tap to check the amount due',57,y+99,11,true,green,337);
   text('Already paid? Wait for bank confirmation before paying again.',57,y+124,10,false,ink,337);
   d.addImage(payment.image,'PNG',425,y+9,104,104,'payment');
@@ -101,7 +121,11 @@ export function renderGreen(jsPDF,q,payment) {
   text('View & Pay',477,y+135,11,true,'#ffffff',100,'center');
   d.link(420,y+6,114,141,{url:payment.url});
 
-  const terms=[...paymentTerms(q,money),
+  }else{
+    text('For review only. This estimate does not request payment.',57,y+99,11,true,green,465);
+    text('Please contact our office to reconcile any previous payments.',57,y+124,10,false,ink,465);
+  }
+  const terms=[...(payment?paymentTerms(q,money):['Existing payments and receipts remain on the original quotation.']),
     'For car, bike and part-load household consignments, 100% payment must be made at the loading point.',
     'All payment transactions should be made online.',
     'Extra items may result in additional charges.',

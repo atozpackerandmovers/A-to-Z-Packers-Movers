@@ -1470,12 +1470,15 @@ A/c Name: A To Z Packers And Movers</textarea></div>
     function startNewQuotation() { resetForm(); showView('form'); }
     function setQuotationRevision(quotation) {
       clearQuotationRevision();
-      document.getElementById('payment_plan').disabled = true;
-      document.getElementById('payment_plan').value = '';
-      document.getElementById('payment-plan-wrap').hidden = true;
+      const instalments = quotation.hdfcPlan === true;
+      const choice = document.getElementById('payment_plan');
+      choice.disabled = !instalments;
+      choice.value = instalments ? (quotation.paymentPlan ?? '90_10') : '';
+      document.getElementById('payment-plan-wrap').hidden = !instalments;
       const root = quotation.originalQuotationId || quotation.quotation_number;
       quotationRevisionContext = {
         isRevision: true,
+        ...(instalments ? {hdfcPlan:true} : {}),
         originalQuotationId: root,
         originalQuotationDocId: quotation.originalQuotationDocId || quotation.__backendId || '',
         revisedFromQuotationId: quotation.quotation_number,
@@ -1490,6 +1493,19 @@ A/c Name: A To Z Packers And Movers</textarea></div>
       const note = document.createElement('p');
       note.textContent = 'Saving creates a linked copy in Revise. The original quotation is preserved.';
       banner.appendChild(note);
+      if(instalments){
+        const tools=document.createElement('div');
+        tools.innerHTML=`<p class="my-2">Old QR codes remain active. Send only the latest PDF. If a payment was made or is pending, use the estimate without a QR and review Sales.</p>
+          <label class="block font-bold" for="revision_discount">Discount on shifting before GST (Rs.)</label>
+          <input id="revision_discount" class="w-full p-3 rounded-lg border my-2" type="number" min="0" step="1" value="0">
+          <button type="button" id="revision-estimate" class="rounded-lg bg-white p-2 font-bold border">Download revised estimate without QR</button>
+          <label class="block mt-3 font-bold"><input type="checkbox" id="revision-unpaid" autocomplete="off"> I checked all versions. No payment has been made or is pending. Issue a new QR when saving.</label>`;
+        banner.appendChild(tools);
+        const discount=tools.querySelector('#revision_discount');
+        discount.value=quotation.revision_discount || 0;
+        discount.oninput=updatePricePreview;
+        tools.querySelector('#revision-estimate').onclick=downloadRevisedEstimate;
+      }
       const cancel = document.createElement('button');
       cancel.type = 'button'; cancel.textContent = 'Cancel revision / New quotation';
       cancel.className = 'mt-2 underline font-bold'; cancel.onclick = startNewQuotation;
@@ -1780,7 +1796,7 @@ A/c Name: A To Z Packers And Movers</textarea></div>
       const hour = date.getHours().toString().padStart(2, '0');
       const minute = date.getMinutes().toString().padStart(2, '0');
       const second = date.getSeconds().toString().padStart(2, '0');
-      const digits = quotationRevisionContext ? 3 : 4;
+      const digits = quotationRevisionContext && !quotationRevisionContext.hdfcPlan ? 3 : 4;
       const random = String(crypto.getRandomValues(new Uint32Array(1))[0] % (10**digits)).padStart(digits, '0');
       return `AZP${year}${month}${day}-${hour}${minute}${second}-${random}`;
     }
@@ -1826,17 +1842,18 @@ function formatCurrency(amount) {
       const electrificationAmount = electrificationRequired ? (parseInt(document.getElementById('electrification_amount').value) || 0) : 0;
       const gstPercentage = parseInt(document.getElementById('gst_percentage').value) || 0;
       const transitInsurance = parseInt(document.getElementById('transit_insurance').value) || 0;
-      const baseAmount = Math.round(getEffectiveBaseAmount(vehicleType, distance, manualAmount)*100)/100;
+      const discount = quotationRevisionContext?.hdfcPlan ? Number(document.getElementById('revision_discount').value || 0) : 0;
+      const baseAmount = Math.round((getEffectiveBaseAmount(vehicleType, distance, manualAmount)-discount)*100)/100;
       const subtotal = Math.round((baseAmount + electrificationAmount + transitInsurance)*100)/100;
       const gstAmount = Math.round(subtotal * gstPercentage / 100);
       const totalAmount = Math.round((subtotal + gstAmount)*100)/100;
-      return { vehicleType, distance, manualAmount, electrificationRequired, electrificationAmount,
+      return { discount, vehicleType, distance, manualAmount, electrificationRequired, electrificationAmount,
         gstPercentage, transitInsurance, baseAmount, gstAmount, totalAmount };
     }
 
     function syncBookingAdvance(pricing) {
       const field = document.getElementById('booking_advance');
-      if (quotationRevisionContext) return Number(field.value);
+      if (quotationRevisionContext && !quotationRevisionContext.hdfcPlan) return Number(field.value);
       const paise = pricing.baseAmount > 0 ? Math.round(pricing.totalAmount * 100) : 0;
       // Keep a manually edited advance across blur, preview and save for the same total.
       if (field.dataset.totalPaise !== String(paise)) {
@@ -1859,6 +1876,7 @@ function formatCurrency(amount) {
       
       return {
         ...(quotationRevisionContext || {}),
+        ...(pricing.discount ? {revision_discount:pricing.discount} : {}),
         quotation_number: generateQuotationNumber(),
         customer_name: document.getElementById('customer_name').value.trim(),
         party_mobile: document.getElementById('party_mobile').value.trim(),
@@ -1885,7 +1903,7 @@ function formatCurrency(amount) {
         gst_percentage: gstPercentage,
         gst_amount: gstAmount,
         total_amount: totalAmount,
-        ...(!quotationRevisionContext ? {hdfcPlan:true, paymentPlan:document.getElementById('payment_plan').value}:{}),
+        ...(!quotationRevisionContext || quotationRevisionContext.hdfcPlan ? {hdfcPlan:true, paymentPlan:document.getElementById('payment_plan').value}:{}),
         booking_advance: bookingAdvance,
         balance_amount: balanceAmount,
         items: items,
@@ -2012,7 +2030,7 @@ function formatCurrency(amount) {
           <div class="azp-top">
             <img alt="A TO Z" src="${window.azpBrandLogo}" style="width:68px;border-radius:8px;margin:0 auto">
             <h1>${companyName}</h1>
-            <div class="azp-badge">QUOTATION</div>
+            <div class="azp-badge">${data.isRevision?'REVISED QUOTATION':'QUOTATION'}</div>
             <div class="azp-company-info">
               <div>H. O. 211 Deula Sahi, Tulasipur, Cuttack</div>
               <div>Mobile: +91-933-8888-550 | Landline: 0671-3554640</div>
@@ -2068,6 +2086,7 @@ function formatCurrency(amount) {
             <div class="azp-section">
               <div class="azp-section-title">💰 PRICING DETAILS</div>
               <table class="azp-table">
+                ${data.revision_discount>0 ? `<tr><td class="azp-label">Shifting before discount</td><td style="text-align:right;">${formatCurrency(+data.base_amount + +data.revision_discount)}</td></tr><tr><td>Discount</td><td style="text-align:right;">- ${formatCurrency(data.revision_discount)}</td></tr>` : ''}
                 <tr><td class="azp-label">Base Amount (Transport + Packing + Loading/Unloading)</td><td class="azp-value" style="text-align:right;">${formatCurrency(data.base_amount)}</td></tr>
                 <tr><td class="azp-label">Electrification Required</td><td class="azp-value" style="text-align:right;">${data.electrification_required ? 'Yes' : 'No'}</td></tr>
                 ${data.electrification_required ? `<tr><td class="azp-label">Electrification Charges</td><td class="azp-value" style="text-align:right;">${formatCurrency(data.electrification_amount)}</td></tr>` : ''}
@@ -2130,7 +2149,10 @@ function formatCurrency(amount) {
     // Preview quotation
 
     function validateAmountInputs() {
-      if(!quotationRevisionContext){
+      if(!quotationRevisionContext || quotationRevisionContext.hdfcPlan){
+        if(quotationRevisionContext?.hdfcPlan && readQuotationPricing().baseAmount<=0){
+          showToast('Discount must be less than the shifting charge.','error');return false;
+        }
         const q=getFormData(), a=Math.round(q.booking_advance*100), t=Math.round(q.total_amount*100);
         if(!window.azpSchedule || !['90_10','100'].includes(q.paymentPlan)){
           showToast(window.azpSchedule ? 'Select a payment plan.' : 'Reload to load payment plans.','error');
@@ -2252,7 +2274,7 @@ function formatCurrency(amount) {
       let doc;
       if (pdfQuote.hdfcPlan && pdfQuote.paymentPlan !== undefined) {
         try {
-          const {renderGreen} = await import('/hdfc/pay/green.js');
+          const {renderGreen} = await import('/hdfc/pay/green.js?v=rev1');
           const payment = await (await import('/hdfc/pay/quote.js')).qr(pdfQuote);
           doc = renderGreen(jsPDF, pdfQuote, payment);
         } catch (error) {
@@ -2574,6 +2596,41 @@ function formatCurrency(amount) {
     }
 
 
+    async function downloadRevisedEstimate(){
+      if(!quotationRevisionContext?.hdfcPlan || !document.getElementById('quotation-form').reportValidity() || !validateAmountInputs())return;
+      const q=getFormData();
+      try{
+        const {renderEstimate}=await import('/hdfc/pay/green.js?v=rev1');
+        renderEstimate(window.jspdf.jsPDF,q).save('Revised_Estimate_'+q.revisedFromQuotationId+'.pdf');
+      }catch{showToast('Unable to prepare the estimate. Check the PDF library and retry.','error')}
+    }
+
+    async function approveRevision(q){
+      const parent=q.revisedFromQuotationId,root=q.originalQuotationId;
+      const family=new Set([parent,root]);
+      quotations.filter(x=>x.originalQuotationId===root).forEach(x=>family.add(x.quotation_number));
+      if(!parent || !root || family.has(q.quotation_number) || !q.revisedFromDocId)throw Error('Refresh History and reopen the original.');
+      const consent=document.getElementById('revision-unpaid');
+      if(!consent?.checked){
+        consent?.focus();
+        showToast('Confirm no payment in the revision panel or download the estimate without a QR.','error');
+        return false;
+      }
+      const paid=()=>salesBills.some(b=>family.has(b.linked_quotation_no)) ||
+        quotations.some(v=>family.has(v.quotation_number) &&
+          (v.payment_pending || v.pendingPayment || v.received_full || v.paid || v.utr || v.payment_reference_no ||
+           Number(v.received_amount)>0 || Number(v.paid_amount)>0 || v.receipts?.length || v.payments?.length ||
+           /^(paid|partially paid|pending|received|settled|under review|refunded)$/i.test(v.payment_status||v.paymentStatus||'')));
+      if(paid() || !(await window.checkRevisionSales([...family])) || paid()){
+        throw Error('Sales already has a record. Use the estimate without QR and reconcile in Sales.');
+      }
+      if(!consent.isConnected || !consent.checked || quotationRevisionContext?.revisedFromQuotationId!==parent ||
+        document.getElementById('form-view').classList.contains('hidden'))return false;
+      const comparable=({quotation_number,created_at,...other})=>JSON.stringify(other);
+      if(comparable(q)!==comparable(getFormData()))throw Error('Form changed.');
+      return true;
+    }
+
     // Form submission — FAST/Safe flow:
     // 1) save quotation to Firestore first, 2) confirm to user immediately,
     // 3) run item-list, inventory cleanup, PDF and SMS as post-save tasks.
@@ -2593,6 +2650,15 @@ function formatCurrency(amount) {
       }
 
       const formData = getFormData();
+      if(formData.isRevision && formData.hdfcPlan){
+        let ok=false;
+        try{ok=await approveRevision(formData)}
+        catch(error){showToast(error.message.startsWith('Sales already')?error.message:'Unable to verify Sales. Use the estimate without QR or retry online.','error')}
+        if(!ok){
+          if(submitButton){submitButton.disabled=false;submitButton.innerHTML=originalButtonHtml;submitButton.classList.remove('opacity-70','cursor-wait');submitButton.dataset.azpSaving='0'}
+          return;
+        }
+      }
       currentPreviewData = formData;
 
       try {
@@ -2636,7 +2702,7 @@ function formatCurrency(amount) {
           }
 
           // Inventory cleanup is allowed ONLY now, after confirmed quotation save.
-          if (typeof window.__azpRemovePendingInventoryAfterQuote === 'function') {
+          if (!formData.isRevision && typeof window.__azpRemovePendingInventoryAfterQuote === 'function') {
             window.__azpRemovePendingInventoryAfterQuote()
               .catch(inventoryErr => console.error('Inventory post-save cleanup failed:', inventoryErr));
           }
@@ -2841,6 +2907,7 @@ function formatCurrency(amount) {
                 <span class="text-sm text-gray-500">${q.quotation_date ? formatDate(q.quotation_date) : ''}</span>
               </div>
               <h3 class="font-semibold text-gray-800 mt-2">${q.customer_name || ''}</h3>
+              ${q.isRevision && q.hdfcPlan ? '<p class="text-violet-800 font-bold">Revised quotation</p>' : ''}
               ${q.customer_gst_number ? `<p class="text-sm text-gray-600">Customer GSTIN: ${q.customer_gst_number}</p>` : ''}
               <p class="text-sm text-gray-600">${q.from_location || ''} → ${q.to_location || ''}</p>
               <div class="azp-card-info-row">
@@ -2918,9 +2985,11 @@ function formatCurrency(amount) {
     }
 
     function editQuotation(id) {
-      if(findQuotationById(id)?.hdfcPlan){showToast('Existing payment terms are locked. Review this record in Sales first.','error');return;}
       const quotation = findQuotationById(id);
       if (!quotation) return;
+      if(quotation.internalPilot || quotation.quotation_number==='AZP261215-093000-001'){
+        showToast('Internal test quotations cannot be revised here.','error');return;
+      }
       setQuotationRevision(quotation);
       document.getElementById('party_mobile').value = quotation.party_mobile || quotation.partyMobile || '';
 
@@ -2931,16 +3000,23 @@ function formatCurrency(amount) {
       document.getElementById('to_location').value = quotation.to_location || '';
       document.getElementById('quotation_date').value = quotation.quotation_date || '';
       document.getElementById('valid_till').value = quotation.valid_till || '';
+      if(quotation.hdfcPlan){
+        const dateInput=document.getElementById('quotation_date');
+        dateInput.value=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date());
+        if(!quotation.valid_till || quotation.valid_till<dateInput.value)dateInput.dispatchEvent(new Event('change'));
+      }
       document.getElementById('vehicle_type').value = quotation.vehicle_type || 'Mini';
       document.getElementById('distance_km').value = quotation.distance_km || '';
       document.getElementById('manual_amount').value = quotation.manual_amount || '';
       document.getElementById('electrification_required').value = (quotation.electrification_required === true || quotation.electrificationRequired === true || String(quotation.electrification_required || quotation.electrification_label || '').toLowerCase() === 'yes') ? 'yes' : 'no';
-      document.getElementById('electrification_amount').value = quotation.electrification_amount || 2000;
+      document.getElementById('electrification_amount').value = quotation.electrification_amount ?? quotation.electrificationAmount ?? 2000;
       document.getElementById('transit_insurance').value = quotation.transit_insurance || quotation.pranjeet_insurance || 0;
       document.getElementById('gst_percentage').value = quotation.gst_percentage || 0;
       const advanceField = document.getElementById('booking_advance');
       advanceField.value = quotation.booking_advance ?? '';
       delete advanceField.dataset.totalPaise;
+      if(quotation.hdfcPlan && Number(quotation.booking_advance)>0)
+        advanceField.dataset.totalPaise=String(Math.round(quotation.total_amount*100));
 
       document.getElementById('transit_provided').value = quotation.transit_provided ? 'yes' : 'no';
       document.getElementById('transit_time').value = quotation.transit_time || '';
@@ -2957,10 +3033,11 @@ function formatCurrency(amount) {
         row.querySelector('.item-qty').value = item.qty || 1;
       });
 
-      document.getElementById('electrification-amount-wrapper').classList.toggle('hidden', !(quotation.electrification_required));
+      document.getElementById('electrification-amount-wrapper').classList.toggle('hidden', document.getElementById('electrification_required').value!=='yes');
       document.getElementById('transit-details-wrapper').classList.toggle('hidden', !(quotation.transit_provided));
       updatePricePreview();
       showView('form', true);
+      document.getElementById('azp-revision-banner')?.scrollIntoView({block:'start'});
       showToast('Revision loaded. Save to keep the new copy in Revise.', 'success');
     }
 
@@ -5156,7 +5233,7 @@ function formatCurrency(amount) {
     getFirestore,
     collection,
     addDoc,
-    getDocs,
+    getDocs, getDocsFromServer, query, where,
     deleteDoc,
     updateDoc,
     setDoc,
@@ -5277,6 +5354,15 @@ function formatCurrency(amount) {
     const payload = normalizeSalePayload(saleData);
     const ref = await addDoc(collection(db, "salesBills"), payload);
     return ref.id;
+  };
+
+  window.checkRevisionSales = async function(numbers) {
+    const bills=collection(db,'salesBills');
+    for(let i=0;i<numbers.length;i+=10){
+      const snap=await getDocsFromServer(query(bills,where('linked_quotation_no','in',numbers.slice(i,i+10))));
+      if(!snap.empty || snap.metadata.fromCache || snap.metadata.hasPendingWrites)return false;
+    }
+    return numbers.length>0;
   };
 
   window.loadSalesFromFirebase = async function() {
