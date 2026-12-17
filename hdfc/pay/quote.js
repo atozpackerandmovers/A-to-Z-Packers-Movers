@@ -24,7 +24,7 @@ export async function qr(q) {
      b.paymentPlan!==terms.paymentPlan) throw Error('Check the original quotation.');
   const key=b.key;
   if(!/^[a-f0-9]{64}$/.test(key))throw Error('Payment code unavailable.');
-  const url=paymentOrigin+'/hdfc/pay/#'+key;
+  const url=paymentOrigin+'/hdfc/pay/?v=tap-upi-2#'+key;
   return {url,image:await window.AzpQRCode.toDataURL(url,{width:440,margin:4,errorCorrectionLevel:'M'}),
     label:'HDFC Bank - Scan with your camera to check the amount due'};
 }
