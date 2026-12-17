@@ -79,7 +79,7 @@ async function refresh(){
     const {paymentOrigin}=await import('./session.js');
     const block=add('div','');block.style.textAlign='center';
     const img=document.createElement('img');
-    img.src=await window.AzpQRCode.toDataURL(paymentOrigin+'/hdfc/pay/#'+b.key,{width:232,margin:4});
+    img.src=await window.AzpQRCode.toDataURL(paymentOrigin+'/hdfc/pay/?v=tap-upi-2#'+b.key,{width:232,margin:4});
     img.alt='Quotation QR';block.append(img);
   },'muted');
   action('Refresh Sales',refresh,'muted');

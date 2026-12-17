@@ -133,7 +133,7 @@ test('Saved QR remains bound to the same quote and plan in memory and on reload'
   const key=records.get('azpTickets/'+number).key;
   for(const instance of [first,api()]){
     const result=await instance.qr(q);
-    assert.equal(result.url,'https://example.invalid/hdfc/pay/#'+key);
+    assert.equal(result.url,'https://example.invalid/hdfc/pay/?v=tap-upi-2#'+key);
     assert.equal(result.image,'encoded '+result.url);
     await assert.rejects(instance.qr({...q,paymentPlan:'90_10'}),/original quotation/);
   }

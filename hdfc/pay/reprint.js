@@ -49,7 +49,7 @@ function message(e) {
 async function prepare() {
   const {q,key,settled}=await asOwner(read=>loadOriginal(n,read));
   if(ended) return;
-  const url='https://atozpackersmovers.in/hdfc/pay/#'+key;
+  const url='https://atozpackersmovers.in/hdfc/pay/?v=tap-upi-2#'+key;
   const image=await window.AzpQRCode.toDataURL(url,{width:440,margin:4,errorCorrectionLevel:'M'});
   if(ended) return;
   const pdf=renderGreen(window.jspdf.jsPDF,q,{url,image});

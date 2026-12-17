@@ -61,7 +61,7 @@ def verify(f,mode):
  pdf=subprocess.check_output(['pdftoppm','-singlefile','-r','240','-png',str(f)])
  im=cv2.imdecode(np.frombuffer(pdf,dtype=np.uint8),0)
  result=cv2.QRCodeDetector().detectAndDecode(im[im.shape[0]//2:,im.shape[1]//2:])[0]
- assert result=='https://atozpackersmovers.in/hdfc/pay/#'+key
+ assert result=='https://atozpackersmovers.in/hdfc/pay/?v=tap-upi-2#'+key
  assert result in subprocess.check_output(['pdfinfo','-url',str(f)]).decode()
 with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
  browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH') or shutil.which('chromium'),headless=True)
