@@ -22,54 +22,89 @@ function display(d){
     action('Download Paid in Full receipt',()=>download(d.number,rows));return;
   }
   if(d.due<1)return closed();
-  add('p','AZ PACKERS AND MOVERS · HDFC Bank');
-  add('p','Already paid, debited or pending? Do not pay again. Check your bank and wait for confirmation.', 'notice');
+  const amount=rupees(d.due);
+  add('p','AZ PACKERS AND MOVERS · HDFC Bank','merchant');
+  add('p','Already paid or pending? Do not pay again. Stop if your app shows a security alert.','notice');
   if(isTest)add('button','Payment disabled for test').disabled=true;
   else {
-    const button=action('Show HDFC QR · '+rupees(d.due),async()=>{
-      button.textContent='Checking amount…';
-      let limit;
-      try {
-        const fresh=await Promise.race([
-          store.read('azpDue',key),
-          new Promise((_,reject)=>{limit=setTimeout(()=>reject(Error('Timed out')),10000)})
-        ]);
-        if(!panel.contains(button))return;
-        if(document.hidden || !navigator.onLine || location.hash.slice(1)!==key)return closed();
-        if(!fresh || fresh.due!==d.due || fresh.stage!==d.stage || fresh.number!==d.number)return closed();
-
-        // Keep the stored bank QR unchanged. Its UPI payload has no amount.
-        const box=document.createElement('div');
-        box.dataset.bankQr='';
-        const qr=document.createElement('img');
-        qr.src='./hdfc-upi.png';
-        qr.alt='HDFC Bank UPI QR for AZ PACKERS AND MOVERS';
-        qr.width=245;
-        qr.draggable=false;
-        qr.onerror=()=>{if(panel.contains(box))closed()};
-        const check=document.createElement('p');
-        check.textContent='Scan in your UPI app. Verify AZ PACKERS AND MOVERS (9338888550@hdfc) and enter '+rupees(d.due)+'.';
-        const help=document.createElement('small');
-        help.textContent='On this phone, take a screenshot and select it in Scan & Pay → Gallery. If a security alert appears, stop and contact support.';
-        const hide=()=>{
-          if(!panel.contains(box))return;
-          clearTimeout(expiry);
-          box.replaceWith(button);
-          button.textContent='Check amount and show QR again';
-        };
-        const done=document.createElement('button');
-        done.className='muted';
-        done.textContent='Hide QR';
-        done.onclick=hide;
-        box.append(qr,check,help,done);
-        button.replaceWith(box);
-        expiry=setTimeout(hide,90000);
-      }catch{
-        if(panel.contains(button))closed();
-      }finally{clearTimeout(limit)}
-    });
+    const box=add('div','Checking amount…');
+    box.dataset.bankQr='';
+    verifyAndShow(box,d,amount);
   }
   action('Refresh status',()=>location.reload(),'muted');
+}
+const payee='9338888550@hdfc';
+function ready(){
+  return !document.hidden && navigator.onLine && location.hash.slice(1)===key;
+}
+async function verifyAndShow(box,d,amount){
+  let limit;
+  try {
+    const fresh=await Promise.race([
+      store.read('azpDue',key),
+      new Promise((_,reject)=>{limit=setTimeout(()=>reject(Error('Timed out')),10000)})
+    ]);
+    if(!panel.contains(box))return;
+    if(!ready()||!fresh||fresh.due!==d.due||fresh.stage!==d.stage||fresh.number!==d.number)return closed();
+
+    // A native link preserves the user's tap. Never mark a launch as a payment.
+    // The static HDFC QR remains unchanged for camera scans on another device.
+    const ref='AZ'+Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,'0')).join('');
+    const params=new URLSearchParams({
+      pa:payee,pn:'AZ PACKERS AND MOVERS',tr:ref,tn:d.number+' S'+d.stage,
+      am:(d.due/100).toFixed(2),cu:'INR'
+    });
+    const uri='upi://pay?'+params.toString().replace(/\+/g,'%20');
+    const deadline=Date.now()+90000;
+    let requested=false;
+    function finish(message){
+      if(!panel.contains(box))return;
+      clearTimeout(expiry);
+      box.replaceWith(document.createTextNode(message));
+    }
+    const expire=()=>finish('Refresh status to confirm the latest amount before paying.');
+    function open(e){
+      if(!e.isTrusted||requested||!panel.contains(box)){
+        e.preventDefault();return;
+      }
+      if(!ready()){e.preventDefault();closed();return}
+      if(Date.now()>=deadline){e.preventDefault();expire();return}
+      requested=true;
+      // Let the browser dispatch this single navigation before removing both links.
+      setTimeout(()=>finish('Check your UPI app. If nothing opened, open this page in Chrome on your phone. If debited or pending, do not pay again.'),0);
+    }
+    function link(cls){
+      const a=document.createElement('a');
+      a.className=cls;
+      a.href=uri;
+      a.referrerPolicy='no-referrer';
+      a.draggable=false;
+      a.addEventListener('click',open);
+      return a;
+    }
+    const pay=link('pay');
+    pay.textContent='Pay '+amount+' with UPI';
+    const info=document.createElement('small');
+    info.textContent='Tap the button or QR to open your UPI app.';
+    const scan=link('scan');
+    scan.setAttribute('aria-label','Open UPI app for '+amount);
+    const qr=document.createElement('img');
+    qr.alt='HDFC Bank QR for AZ PACKERS AND MOVERS';
+    qr.width=196;
+    qr.height=196;
+    qr.draggable=false;
+    qr.onerror=()=>{if(panel.contains(box))closed()};
+    qr.src='./hdfc-upi.png';
+    scan.append(qr);
+    const details=document.createElement('p');
+    details.textContent='Scanning with another phone? Enter '+amount+'.';
+    const id=document.createElement('small');
+    id.textContent='Verify UPI ID · '+payee;
+    box.replaceChildren(pay,info,scan,details,id);
+    expiry=setTimeout(expire,90000);
+  }catch{
+    if(panel.contains(box))closed();
+  }finally{clearTimeout(limit)}
 }
 if(!/^[a-f0-9]{64}$/.test(key) || window.top!==window.self)closed();
 else watch(key,display,closed);

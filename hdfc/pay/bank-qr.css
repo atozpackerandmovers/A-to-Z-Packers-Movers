@@ -1,3 +1,17 @@
+main{margin:16px auto}
+header{margin-bottom:12px}
+section{padding:clamp(16px,4vw,24px)}
+section>small:first-child{margin:0 0 8px}
+h1{font-size:1.2rem}
+strong{margin:0 0 4px}
+.merchant{font-size:.94rem;margin-bottom:10px}
+.notice{font-size:.91rem;line-height:1.4;padding:10px 12px}
 [data-bank-qr]{text-align:center}
+[data-bank-qr] .pay{font-size:1.12rem;margin:12px 0 8px}
+[data-bank-qr] small{margin:6px 0;overflow-wrap:anywhere}
+[data-bank-qr] .scan{width:fit-content;max-width:100%;display:block;background:white;padding:0;margin:0 auto}
 [data-bank-qr] img{display:block;max-width:100%;height:auto;margin:0 auto;image-rendering:pixelated}
-[data-bank-qr] p{font-weight:600}
+[data-bank-qr] p{font-size:.94rem;line-height:1.35;margin:4px 0}
+[data-bank-qr] a:focus-visible{outline:3px solid #137bcd;outline-offset:3px}
+[data-bank-qr] a:active{box-shadow:0 0 0 3px #4bb8ad}
+section>.muted:last-child{margin:14px 0 0}
