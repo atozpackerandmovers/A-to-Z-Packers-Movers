@@ -3311,6 +3311,58 @@
     function renderPremiumAttendance(list,empty){document.body.classList.add('azp-attendance-mode');empty?.classList.add('hidden');const staff=azpAttStaffByKey(window.azpAttendanceSelected);if(staff)azpRenderAttendanceDetail(list,staff);else{window.azpAttendanceSelected='';azpRenderAttendanceStaffList(list)}requestAnimationFrame(()=>{try{lucide.createIcons()}catch(_e){}})}
     // ===== END PREMIUM ATTENDANCE MODULE V1 =====
 
+    // The first 2,000 cached Execution rows may contain no fuel at all.
+    // Only a server snapshot can confirm emptiness or settlement amounts.
+    const isOfficeFuel=r=>r.module==='fuel'||r.collection==='fuel';
+    const fuelPreviewKey='azp_execution_fuel_preview_v1';
+    let fuelPhase='loading',fuelPreview=[],fuelPending=false,executionSnapshotSeen=false;
+    function officeFuelTime(r){
+      return Number(r.updatedAtMs||r.createdAtMs)||Date.parse(r.date)||0;
+    }
+    function latestOfficeFuel(){
+      return allData.filter(isOfficeFuel).sort((a,b)=>officeFuelTime(b)-officeFuelTime(a));
+    }
+    function fuelLine(r){
+      return [r.date,AZPFuelLedger.driver(r),r.vehicle_number||r.vehicle,
+        r.distance!=null&&r.distance!==''?r.distance+' km':''].filter(Boolean).join(' · ');
+    }
+    try{
+      const saved=JSON.parse(sessionStorage.getItem(fuelPreviewKey)||'[]');
+      if(Array.isArray(saved))fuelPreview=saved.filter(x=>typeof x==='string').slice(0,8);
+    }catch(_){}
+    function rememberFuelPreview(){
+      // Keep a short read-only list in this tab. Never use it in a balance.
+      fuelPreview=latestOfficeFuel().slice(0,8).map(fuelLine);
+      try{sessionStorage.setItem(fuelPreviewKey,JSON.stringify(fuelPreview));}catch(_){}
+    }
+    function fuelWaitingPanel(){
+      const failed=fuelPhase==='error',offline=navigator.onLine===false;
+      const title=failed?'Fuel sync failed':offline?'Fuel is offline':fuelPhase==='pending'?'Confirming fuel changes…':'Loading fuel records…';
+      const note=failed?'Check access and reload Execution.':offline?'Reconnect to check the latest entries.':'The list will update automatically. Please wait before entering a trip again.';
+      const preview=failed?[]:fuelPreview;
+      return `<div class="bg-amber-50 rounded-xl border p-4 mb-4" role="status">
+        <h3 class="font-bold">${title}</h3><p class="text-sm mt-1">${note}</p>
+        ${preview.length?`<p class="text-sm font-bold mt-3">Last synced trips · may be out of date</p>
+        <ul class="text-sm">${preview.map(x=>'<li class="mt-1">'+azpEsc(x)+'</li>').join('')}</ul>`:''}
+      </div>`;
+    }
+    function fuelOfficePanel(){
+      return fuelPhase==='live'?fuelOfficeSummary():fuelWaitingPanel();
+    }
+    function refreshOfficeFuel(){
+      const dashboard=document.getElementById('fuel-office-dashboard');
+      if(dashboard)dashboard.innerHTML=fuelOfficePanel();
+      if(currentModule==='fuel')renderList('fuel');
+    }
+    function showFuelSyncError(){
+      fuelPhase='error';fuelPreview=[];
+      try{sessionStorage.removeItem(fuelPreviewKey);}catch(_){}
+      refreshOfficeFuel();
+    }
+    function fuelListHeading(rows){
+      const latest=rows.length?'<p class="text-sm mt-1">Last updated entry · '+azpEsc(fuelLine(rows[0]))+'</p>':'';
+      return `<div class="bg-emerald-50 border rounded-xl p-4" role="status"><b>Live · ${rows.length} saved fuel ${rows.length===1?'record':'records'}</b>${latest}</div>`;
+    }
     function fuelOfficeSummary(){
       const rows=allData.filter(r=>r.module==='fuel'||r.collection==='fuel'),groups=AZPFuelLedger.groups(rows);
       const due=groups.reduce((s,g)=>s+g.driverDue,0),back=groups.reduce((s,g)=>s+g.companyDue,0),unknown=groups.reduce((s,g)=>s+g.unknown,0);
@@ -3329,6 +3381,11 @@
     function renderList(key){
       const mod=modules[key]; if(!mod.collection)return;
       const list=document.getElementById(key+'-list'), empty=document.getElementById(key+'-empty'); if(!list)return;
+      if(key==='fuel'&&fuelPhase!=='live'){
+        empty?.classList.add('hidden');
+        list.innerHTML=fuelWaitingPanel();
+        return;
+      }
       if(key==='documents'){renderVehicleDocumentCabinet(list,empty);return;}
       if(key==='gps'){ renderGpsLiveList(); return; }
       if(key==='attendance'){ renderPremiumAttendance(list,empty); return; }
@@ -3602,9 +3659,10 @@
         empty?.classList.toggle('hidden',rows.length>0);
         list.innerHTML=rows.map(r=>{const issues=AZPRepair.validate(r),url=AZPRepair.safeUrl(r.bill_url);return `<div class="record-card bg-white rounded-xl border p-4 space-y-3"><div class="flex justify-between gap-3"><div><h3 class="font-black">${azpEsc(r.vehicle_number||'Vehicle missing')} · ${azpEsc(r.driver_name||r.employee_name||'Driver missing')}</h3><p>${azpEsc(r.repair_date||'Date missing')} · ${azpEsc(r.repair_status||'')} / ${azpEsc(r.repair_type||'')}</p></div><b>${money(r.amount)}</b></div><p>${azpEsc(r.garage_name||'Garage missing')} · ${azpEsc(r.garage_mobile||'Phone missing')}</p><p>${azpEsc(r.description||'Description missing')}</p><p class="text-sm">Meter: ${azpEsc(r.vehicle_km_reading??'—')} KM · Next service: ${azpEsc(r.next_service_due_km||'—')} · Bill: ${azpEsc(r.bill_available||'Unknown')}</p><p class="text-sm font-bold">Office Review: ${azpEsc(r.approval_status||'Pending')} ${r.approved_by?'· '+azpEsc(r.approved_by):''}</p>${r.remarks?`<p>${azpEsc(r.remarks)}</p>`:''}${issues.length?`<p class="text-sm text-amber-800">Incomplete record: ${issues.map(x=>azpEsc(x.message)).join(' ')}</p>`:''}${url?`<a href="${azpEsc(url)}" target="_blank" rel="noopener" class="inline-block px-3 py-2 rounded-lg bg-blue-100 text-blue-800 font-bold">📷 Open Garage Bill</a>`:''}<div class="record-actions flex gap-2"><button onclick="window._edit('${azpEsc(r.id)}')" class="px-3 py-2 rounded-lg bg-blue-50 text-blue-700 font-bold">Review / Edit</button><button onclick="window._del('${azpEsc(r.id)}')" class="px-3 py-2 rounded-lg bg-red-50 text-red-700 font-bold">Delete</button></div></div>`}).join('');return;
       }
-      const rows=allData.filter(r=>r.module===key || r.collection===mod.collection);
-      if(!rows.length){list.innerHTML=key==='fuel'?fuelOfficeSummary():'';empty?.classList.remove('hidden');return;} empty?.classList.add('hidden');
-      list.innerHTML=(key==='fuel'?fuelOfficeSummary():'')+rows.sort((a,b)=>(b.updatedAtMs||0)-(a.updatedAtMs||0)).map(r=>{ const extra = key==='staffSalaryMaster'?'<p class="text-xs text-slate-600 mt-1">Rate effective from: '+azpEsc(azpSalaryRateDate(r.salary_effective_date)||'Joining date (legacy)')+'</p>':key==='fuel'?fuelRecordSummary(r):key==='profit'?`<div class="mt-2 chip ${(+r.net_profit||0)>=0?'bg-emerald-100 text-emerald-700':'bg-red-100 text-red-700'}">Net: ${money(r.net_profit)}</div>`: key==='payments'?`<div class="mt-2 chip ${(+r.pending_amount||0)<=0?'bg-emerald-100 text-emerald-700':'bg-orange-100 text-orange-700'}">Pending: ${money(r.pending_amount)}</div>`:''; const eta=key==='jobs'?azpExecutionEtaHtml(r):''; return `<div class="record-card bg-white rounded-lg border p-3 flex items-center justify-between gap-3"><div class="min-w-0"><div>${recordLine(r,mod.fields.slice(0,4))}</div>${extra}${eta}${key==='jobs'?(window.azpQuotationNotesMount?.(r) || ''):''}</div><div class="record-actions flex gap-1"><button onclick="window._edit('${r.id}')" class="px-3 py-2 rounded-lg bg-blue-50 text-blue-700 font-bold text-xs">Edit</button><button onclick="window._del('${r.id}')" class="px-3 py-2 rounded-lg bg-red-50 text-red-700 font-bold text-xs">Delete</button></div></div>`}).join(''); }
+      const rows=key==='fuel'?latestOfficeFuel():allData.filter(r=>r.module===key || r.collection===mod.collection).sort((a,b)=>(b.updatedAtMs||0)-(a.updatedAtMs||0));
+      const heading=key==='fuel'?fuelListHeading(rows)+fuelOfficeSummary():'';
+      empty?.classList.toggle('hidden',key==='fuel'||rows.length>0);
+      list.innerHTML=heading+rows.map(r=>{ const extra = key==='staffSalaryMaster'?'<p class="text-xs text-slate-600 mt-1">Rate effective from: '+azpEsc(azpSalaryRateDate(r.salary_effective_date)||'Joining date (legacy)')+'</p>':key==='fuel'?fuelRecordSummary(r):key==='profit'?`<div class="mt-2 chip ${(+r.net_profit||0)>=0?'bg-emerald-100 text-emerald-700':'bg-red-100 text-red-700'}">Net: ${money(r.net_profit)}</div>`: key==='payments'?`<div class="mt-2 chip ${(+r.pending_amount||0)<=0?'bg-emerald-100 text-emerald-700':'bg-orange-100 text-orange-700'}">Pending: ${money(r.pending_amount)}</div>`:''; const eta=key==='jobs'?azpExecutionEtaHtml(r):''; return `<div class="record-card bg-white rounded-lg border p-3 flex items-center justify-between gap-3"><div class="min-w-0"><div>${recordLine(r,mod.fields.slice(0,4))}</div>${extra}${eta}${key==='jobs'?(window.azpQuotationNotesMount?.(r) || ''):''}</div><div class="record-actions flex gap-1"><button onclick="window._edit('${r.id}')" class="px-3 py-2 rounded-lg bg-blue-50 text-blue-700 font-bold text-xs">Edit</button><button onclick="window._del('${r.id}')" class="px-3 py-2 rounded-lg bg-red-50 text-red-700 font-bold text-xs">Delete</button></div></div>`}).join(''); }
 
 
     let azpAutoSalarySyncBusy=false,azpAutoSalarySyncRequested=false;
@@ -3842,7 +3900,7 @@
         }
       }catch(err){ console.warn('Full payment notice remove skipped', err); }
     }
-    function renderDashboard(){ document.getElementById('fuel-office-dashboard').innerHTML=fuelOfficeSummary(); azpRenderFullPayHomeNotice(); azpRenderTodaySalaryDue(); const jobs=allData.filter(r=>r.module==='jobs'); const payments=allData.filter(r=>r.module==='payments'); const attendance={length:Math.max(0,azpActiveStaffCount()-azpAbsentStaffToday())}; const profit=allData.filter(r=>r.module==='profit'); const pending=payments.reduce((a,r)=>a+(+r.pending_amount||0),0) + jobs.reduce((a,r)=>a+Math.max((+r.total_amount||0)-(+r.advance_received||0)-(+r.loading_payment||0)-(+r.unloading_payment||0),0),0); const exp=profit.reduce((a,r)=>a+(+r.total_expense||0),0); const net=profit.reduce((a,r)=>a+(+r.net_profit||0),0);
+    function renderDashboard(){ document.getElementById('fuel-office-dashboard').innerHTML=fuelOfficePanel(); azpRenderFullPayHomeNotice(); azpRenderTodaySalaryDue(); const jobs=allData.filter(r=>r.module==='jobs'); const payments=allData.filter(r=>r.module==='payments'); const attendance={length:Math.max(0,azpActiveStaffCount()-azpAbsentStaffToday())}; const profit=allData.filter(r=>r.module==='profit'); const pending=payments.reduce((a,r)=>a+(+r.pending_amount||0),0) + jobs.reduce((a,r)=>a+Math.max((+r.total_amount||0)-(+r.advance_received||0)-(+r.loading_payment||0)-(+r.unloading_payment||0),0),0); const exp=profit.reduce((a,r)=>a+(+r.total_expense||0),0); const net=profit.reduce((a,r)=>a+(+r.net_profit||0),0);
       document.getElementById('count-jobs').textContent=jobs.length; document.getElementById('count-attendance').textContent=attendance.length; document.getElementById('count-pending').textContent=money(pending); document.getElementById('count-expense').textContent=money(exp); document.getElementById('count-profit').textContent=money(net); document.getElementById('recent-job-count').textContent=jobs.length;
       const recent=document.getElementById('recent-jobs'); recent.innerHTML=jobs.length?jobs.slice(-8).reverse().map(j=>`<div class="p-3 flex items-center justify-between gap-3"><div><p class="text-sm font-bold text-slate-800">${j.customer_name||'N/A'} — ${j.from_location||''} → ${j.to_location||''}</p><p class="text-xs text-slate-400">${j.work_date||''} | ${j.vehicle_number||''} | ${j.driver||''}</p></div><span class="chip ${j.status==='Completed'?'bg-emerald-100 text-emerald-700':'bg-yellow-100 text-yellow-700'}">${j.status||'N/A'}</span></div>`).join(''):'<p class="p-4 text-sm text-slate-400 text-center">No jobs yet</p>'; }
     let azpRenderTimer=null;
@@ -4109,12 +4167,34 @@
     try{
       setStatus(allData.length ? 'Firebase Connected • Cached Data Ready' : 'Firebase Connected • Syncing Data',true);
       if(allData.length) azpScheduleRender();
-      unsubscribe=onSnapshot(query(collection(db,MAIN_COLLECTION)), snap=>{
+      else refreshOfficeFuel();
+      unsubscribe=onSnapshot(query(collection(db,MAIN_COLLECTION)), {includeMetadataChanges:true},snap=>{
+        const changes=snap.docChanges();
+        const fuelChanged=changes.some(c=>isOfficeFuel(c.doc.data()));
+        const previousPhase=fuelPhase;
+        fuelPending=snap.metadata.hasPendingWrites&&(fuelChanged||fuelPending);
+        fuelPhase=snap.metadata.fromCache?'loading':fuelPending?'pending':'live';
+        // A cache-to-server confirmation may contain no changed documents.
+        // Only refresh fuel on metadata transitions, leaving other workflows alone.
+        if(!changes.length&&(executionSnapshotSeen||snap.metadata.fromCache)){
+          if(previousPhase!==fuelPhase){
+            if(fuelPhase==='live')rememberFuelPreview();
+            refreshOfficeFuel();
+          }
+          setStatus(snap.metadata.fromCache?'Firebase Connected • Cached Sync':'Firebase Connected • Live Data Synced',true);
+          return;
+        }
+        executionSnapshotSeen=true;
         const previous=allData,previousById=new Map(previous.map(r=>[String(r.id),r]));
         const incoming=snap.docs.map(d=>{const v=d.data(); return azpNormalizeFoodingRecord({id:d.id,...v,updatedAtMs:v.updatedAt?.toMillis?.()||v.updatedAtMs||0});}),incomingById=new Map(incoming.map(r=>[String(r.id),r])),changedModules=new Set();
         incoming.forEach(r=>{const old=previousById.get(String(r.id));if(!old||Number(old.updatedAtMs||0)!==Number(r.updatedAtMs||0)){changedModules.add(String(r.module||r.collection||''));if(old)changedModules.add(String(old.module||old.collection||''))}});
         previous.forEach(r=>{if(!incomingById.has(String(r.id)))changedModules.add(String(r.module||r.collection||''))});
         allData=incoming;
+        if(previousPhase!==fuelPhase||fuelChanged||changedModules.has('fuel')){
+          if(fuelPhase==='live')rememberFuelPreview();
+          // The existing renderer already handles changed fuel documents.
+          if(!changedModules.has('fuel'))refreshOfficeFuel();
+        }
         window.__AZP_SHARED_EXECUTION_ROWS__=allData;
         window.dispatchEvent(new CustomEvent('azp-execution-data',{detail:{rows:allData}}));
         setStatus(snap.metadata?.fromCache ? 'Firebase Connected • Cached Sync' : 'Firebase Connected • Live Data Synced',true);
@@ -4130,8 +4210,8 @@
         if(changedModules.size)azpScheduleRender(changedModules);
         azpQueueAutoSalarySync();
         if(changedModules.has('vendors'))setTimeout(()=>{ try{ refreshAcVendorDropdowns(); }catch(e){} },120);
-      }, err=>{ console.error(err); setStatus('Firebase Connection / Rules Issue',false); showToast('Firebase connection or rules issue. Check internet and Firestore rules.',true); });
-    }catch(err){ setStatus('Connection Failed',false); console.error(err); }
+      }, err=>{ showFuelSyncError(); console.error(err); setStatus('Firebase Connection / Rules Issue',false); showToast('Firebase connection or rules issue. Check internet and Firestore rules.',true); });
+    }catch(err){ showFuelSyncError(); setStatus('Connection Failed',false); console.error(err); }
   </script>
 
 <!-- AZP WORKERS NAME SAVE COMPATIBILITY PATCH -->
