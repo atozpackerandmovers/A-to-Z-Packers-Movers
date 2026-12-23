@@ -1,8 +1,8 @@
 // One scheduled attempt per destination. Re-fetch the original call from Bolna.
 async function callbackTick(env,now,log){
- if(new Date(now).toISOString().slice(11,16)!=='13:00')return;
+ const hour=new Date(now+19800000).getUTCHours();if(hour<10||hour>=19)return;
  const db=env.AMAN_DRAFT_DB;
- const ready=await db.prepare("SELECT ref FROM aman_sync WHERE state='verified' AND reason='pending' AND checked>=? ORDER BY checked DESC LIMIT 6").bind(now-86400000).all();
+ const ready=await db.prepare("SELECT a.ref FROM aman_sync a JOIN aman_sync d ON d.ref='due:'||a.ref WHERE a.state='verified' AND a.reason='pending' AND d.state='queued' AND CAST(d.reason AS INTEGER)>? AND CAST(d.reason AS INTEGER)<=? ORDER BY a.checked LIMIT 6").bind(now-120000,now).all();
  if(!ready.success||ready.results.length>5)return log('followup','review','capacity');
  for(const {ref} of ready.results){
   if(!validUuid(ref))continue;
@@ -11,6 +11,7 @@ async function callbackTick(env,now,log){
    const e=await provider(env,'executions/'+ref);
    if(e.id!==ref||e.agent_id!==AGENT_ID)continue;
    const entry=followup(e,env.OWNER_TEST_PHONE);
+   if(entry)entry.finished_at=e.updated_at;
    if(!entry||!eveningJob(entry)||!withinMinute(eveningJob(entry),Date.now()))continue;
    const n=entry.contact_number;
    const key='once:'+await hash(['callback',n]);
