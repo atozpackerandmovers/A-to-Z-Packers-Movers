@@ -15,7 +15,7 @@ function followup(e,ownerPhone){
 }
 async function storeFollowup(e,auth,entry){
  const url='https://firestore.googleapis.com/v1/projects/a-to-z-item-list/databases/(default)/documents/aman_followups/'+e.id;
- const opts={redirect:'error',headers:{Authorization:auth,'Content-Type':'application/json'}};
+ const opts={redirect:'manual',headers:{Authorization:auth,'Content-Type':'application/json'}};
  const fields=Object.fromEntries(Object.entries(entry).map(([k,stringValue])=>[k,{stringValue}]));
  const r=await fetch(url+'?currentDocument.exists=false',{...opts,method:'PATCH',signal:AbortSignal.timeout(8000),body:JSON.stringify({fields})});
  need(r.ok||[409,412].includes(r.status),'write_unconfirmed');
