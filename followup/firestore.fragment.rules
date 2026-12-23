@@ -1,0 +1,12 @@
+// Append inside /databases/{database}/documents. Preserve item_history rules.
+match /aman_followups/{id} {
+ function agent() { return request.auth != null && request.auth.uid == 'REPLACE_WITH_EXISTING_AMAN_UID'; }
+ allow list: if owner();
+ allow get: if owner() || (agent() && id.matches('[a-f0-9-]{36}'));
+ allow create: if agent() && id.matches('[a-f0-9-]{36}')
+   && request.resource.data.keys().hasOnly(['status','contact_number','reply','called_at'])
+   && request.resource.data.status in ['pending','not_interested']
+   && request.resource.data.contact_number.matches('[+]91[6-9][0-9]{9}')
+   && request.resource.data.reply is string && request.resource.data.reply.size() <= 160
+   && request.resource.data.called_at is string && request.resource.data.called_at.size()==24;
+}
