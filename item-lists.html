@@ -141,6 +141,10 @@ button,.btn-primary,.btn-secondary,.btn-whatsapp,.btn-danger{touch-action:manipu
   const auth = getAuth(app);
 
   window.firebaseHistory = {
+    async followups(){
+      const snap=await getDocs(collection(db,'aman_followups'));
+      return snap.docs.map(doc=>doc.data());
+    },
     async save(record) {
       try {
         const payload = {
@@ -334,6 +338,12 @@ Loose kitchen bags x 6" oninput="updateManualItemHint()"></textarea>
         </div>
       </div>
       <div class="card-surface" style="padding:14px 16px;margin-bottom:12px">
+        <label for="amanFilter">History status</label>
+        <select id="amanFilter" class="input-field" style="margin-bottom:12px" onchange="renderHistory()">
+          <option value="completed">Completed • Saved lists</option>
+          <option value="pending">Pending • Follow-up</option>
+          <option value="not_interested">Not Interested • Do not call</option>
+        </select>
         <div class="search-box" id="historySearchBarContainer">
           <span class="search-icon"><i data-lucide="search" style="width:18px;height:18px"></i></span>
           <input type="text" id="historySearch" class="input-field" style="padding-left:44px" placeholder="Search by customer name or contact number" oninput="renderHistory()">
@@ -496,6 +506,60 @@ function mergeRecords(localRows = [], firebaseRows = []) {
 })();
 
 let historyAuthReady = false;
+let amanCalls = null, amanError = false, amanGeneration = 0;
+function resetAmanCalls(){
+  amanGeneration++;
+  amanCalls=null;
+  amanError=false;
+}
+async function refreshAmanCalls(){
+  resetAmanCalls();
+  const generation=amanGeneration;
+  try {
+    const rows=await window.firebaseHistory.followups();
+    if(generation!==amanGeneration || !historyUser)return;
+    amanCalls=rows;
+  }catch{
+    if(generation!==amanGeneration || !historyUser)return;
+    amanError=true;
+  }
+  renderHistory();
+}
+function showAmanCalls(status,list,meta,empty){
+  list.replaceChildren();
+  empty.style.display='none';
+  const query=getHistorySearchValue();
+  if(!amanCalls){
+    meta.textContent=amanError?'Follow-ups unavailable. Please reload History.':'Loading follow-ups…';
+    return;
+  }
+  const normalize=n=>String(n||'').replace(/\D/g,'').slice(-10);
+  const completed=new Map();
+  for(const r of historyFirebaseRows){
+    if(/^TEST\s*-/i.test(r.customer_name||''))continue;
+    const key=normalize(r.contact_number);
+    if(key.length===10)completed.set(key,Math.max(completed.get(key)||0,Date.parse(r.created_at)||0));
+  }
+  const rows=amanCalls.filter(r=>r.status===status && String(r.contact_number).includes(query))
+    .sort((a,b)=>Date.parse(b.called_at)-Date.parse(a.called_at));
+  meta.textContent=rows.length+' call(s) • IST • No automatic calls';
+  for(const r of rows){
+    const card=document.createElement('article');
+    card.className='card-surface';
+    card.style.cssText='padding:16px;margin-bottom:12px;overflow-wrap:anywhere';
+    const laterList=completed.get(normalize(r.contact_number))>Date.parse(r.called_at);
+    const label=status==='pending'?'🟡 Pending':'🔴 Not Interested • Do not call';
+    const date=new Date(r.called_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});
+    for(const value of [label,r.contact_number,'Call • '+date,'Customer • '+r.reply,
+      status==='pending'&&laterList?'A newer list has this number. Verify before contacting.':'']){
+      if(!value)continue;
+      const line=document.createElement('p');
+      line.textContent=value;
+      card.append(line);
+    }
+    list.append(card);
+  }
+}
 let historyFirebaseRows = [];
 let historyUser = null;
 
@@ -551,6 +615,7 @@ async function loadProtectedHistory() {
     return;
   }
 
+  void refreshAmanCalls();
   const firebaseResult = await window.firebaseHistory.load();
   console.log('firebase load result', firebaseResult);
   if (firebaseResult.isOk && Array.isArray(firebaseResult.value)) {
@@ -633,6 +698,7 @@ function initializeHistoryProtection() {
   historyAuthReady = true;
   authApi.subscribe(async (user) => {
     historyUser = user || null;
+    resetAmanCalls();
     if (!historyUser) {
       historyFirebaseRows = [];
       allRecords = Array.isArray(window.dataSdk?._data) ? [...window.dataSdk._data] : [];
@@ -1447,6 +1513,11 @@ function renderHistory() {
     return;
   }
 
+  const choice=document.getElementById('amanFilter').value;
+  if(choice!=='completed'){
+    showAmanCalls(choice,list,meta,empty);
+    return;
+  }
   const rows = Array.isArray(allRecords) ? allRecords.filter(Boolean) : [];
   const localCount = Array.isArray(window.dataSdk?._data) ? window.dataSdk._data.length : 0;
   const cloudCount = Array.isArray(historyFirebaseRows) ? historyFirebaseRows.length : 0;
