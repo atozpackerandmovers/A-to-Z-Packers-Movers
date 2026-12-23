@@ -9,6 +9,7 @@ s=s.replace('async function writeOnce(',helpers+'\nasync function writeOnce(')
 s=s.replace('     await writeOnce(e,auth,env.OWNER_TEST_PHONE);',"""     let entry;
      try{entry=followup(e,env.OWNER_TEST_PHONE)}catch{}
      if(entry){
+       if(entry.status==='not_interested') await log('blocked:once:'+await hash(['callback',entry.contact_number]),'verified','refused');
        await storeFollowup(e,auth,entry);
        await log(row.id,'verified',entry.status);
        continue;
