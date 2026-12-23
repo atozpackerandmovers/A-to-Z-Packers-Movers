@@ -9,7 +9,7 @@ const open=ms=>{const h=new Date(ms+19800000).getUTCHours();return h>=10 && h<19
 
 export function decide(job,events,lists,now){
   const n=phone(job.contact_number), start=time(job.called_at), due=time(job.due_at);
-  if(!n || !Number.isFinite(start) || !Number.isFinite(due) || due<=start ||
+  if(!n || !events.some(e=>phone(e.contact_number)===n && time(e.called_at)===start && e.status==='pending') || !Number.isFinite(start) || !Number.isFinite(due) || due<=start ||
      job.status!=='pending' || !events.length) return 'review';
   if(job.callback_allowed!==true || job.suppressed!==false)return 'blocked';
   for(const e of events){
@@ -41,20 +41,39 @@ export async function runDue({db,id,dispatch,enabled=false,clock=Date.now}){
       const job=doc.data(), n=phone(job.contact_number);
       if(!n||job.status!=='pending'||job.callback_allowed!==true||job.suppressed!==false)return 'blocked';
       const due=time(job.due_at);
-      if(!Number.isFinite(due)||clock()<due)return 'waiting';
-      const lock=db.collection('aman_callback_claims').doc(id);
+      if(!Number.isFinite(due))return 'review';
+      if(clock()<due)return 'waiting';
+      if(!open(due)||clock()-due>=300000)return 'review';
+      const lock=db.collection('aman_callback_claims').doc(n);
       if((await tx.get(lock)).exists)return 'already_claimed';
       const history=await tx.get(pending.select('contact_number','called_at','status'));
       const lists=await tx.get(db.collection('item_history').select('contact_number','alt_contact'));
       const state=decide(job,history.docs.map(d=>d.data()),lists.docs.map(d=>({
         ...d.data(),saved:d.createTime?.toMillis()
       })),clock());
-      if(state!=='eligible')return state;
-      tx.create(lock,{claimed_at:new Date(clock()).toISOString()});
-      return {due,n};
+      if(state!=='eligible'){
+        if(state==='list_received'||state==='blocked')tx.create(lock,{state,execution:id});
+        return state;
+      }
+      tx.create(lock,{state:'reserved',execution:id,claimed_at:new Date(clock()).toISOString()});
+      return {due,n,job};
     });
   }catch{return 'review'}
   if(typeof result==='string')return result;
+  // Re-read after the claim commits. Never dispatch from a cached decision.
+  try{
+    const pending=db.collection('aman_followups');
+    const [fresh,events,lists]=await Promise.all([
+      pending.doc(id).get(),
+      pending.select('contact_number','called_at','status').get(),
+      db.collection('item_history').select('contact_number','alt_contact').get()
+    ]);
+    if(!fresh.exists)return 'review';
+    const current=fresh.data();
+    if(phone(current.contact_number)!==result.n||time(current.due_at)!==result.due||current.called_at!==result.job.called_at)return 'review';
+    const state=decide(current,events.docs.map(d=>d.data()),lists.docs.map(d=>({...d.data(),saved:d.createTime?.toMillis()})),clock());
+    if(state!=='eligible')return state;
+  }catch{return 'review'}
   const now=clock();
   if(!open(now)||now<result.due||now-result.due>=300000)return 'review';
   try{await dispatch({number:'+91'+result.n,idempotencyKey:id});return 'submitted'}
