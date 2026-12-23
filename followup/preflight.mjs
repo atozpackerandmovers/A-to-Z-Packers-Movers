@@ -1,3 +1,4 @@
+import {eveningJob,withinMinute} from './evening.mjs';
 // Server only. Run on the due tick, never enqueue the returned decision.
 // db is an authorized Firestore server client. Never give the browser admin credentials.
 const phone = v => {
@@ -29,7 +30,8 @@ export function decide(job,events,lists,now){
 
 // A trusted scheduler supplies only an execution ID. Each promise is single-use.
 // Provider errors and ambiguous outcomes stay reserved for manual reconciliation.
-export async function runDue({db,id,dispatch,enabled=false,clock=Date.now}){
+export async function runDue({db,id,dispatch,providerLimitSeconds,enabled=false,clock=Date.now}){
+  if(!Number.isInteger(providerLimitSeconds)||providerLimitSeconds<1||providerLimitSeconds>300)return 'disabled';
   if(enabled!==true || typeof dispatch!=='function')return 'disabled';
   if(!/^[a-f0-9-]{36}$/.test(id))return 'review';
   let result;
@@ -38,12 +40,14 @@ export async function runDue({db,id,dispatch,enabled=false,clock=Date.now}){
       const pending=db.collection('aman_followups');
       const doc=await tx.get(pending.doc(id));
       if(!doc.exists)return 'review';
-      const job=doc.data(), n=phone(job.contact_number);
+      const job=eveningJob(doc.data());
+      if(!job)return 'review';
+      const n=phone(job.contact_number);
       if(!n||job.status!=='pending'||job.callback_allowed!==true||job.suppressed!==false)return 'blocked';
       const due=time(job.due_at);
       if(!Number.isFinite(due))return 'review';
       if(clock()<due)return 'waiting';
-      if(!open(due)||clock()-due>=300000)return 'review';
+      if(!open(due)||!withinMinute(job,clock()))return 'review';
       const lock=db.collection('aman_callback_claims').doc(n);
       if((await tx.get(lock)).exists)return 'already_claimed';
       const history=await tx.get(pending.select('contact_number','called_at','status'));
@@ -69,13 +73,14 @@ export async function runDue({db,id,dispatch,enabled=false,clock=Date.now}){
       db.collection('item_history').select('contact_number','alt_contact').get()
     ]);
     if(!fresh.exists)return 'review';
-    const current=fresh.data();
+    const current=eveningJob(fresh.data());
+    if(!current)return 'review';
     if(phone(current.contact_number)!==result.n||time(current.due_at)!==result.due||current.called_at!==result.job.called_at)return 'review';
     const state=decide(current,events.docs.map(d=>d.data()),lists.docs.map(d=>({...d.data(),saved:d.createTime?.toMillis()})),clock());
     if(state!=='eligible')return state;
   }catch{return 'review'}
   const now=clock();
-  if(!open(now)||now<result.due||now-result.due>=300000)return 'review';
+  if(!open(now)||!withinMinute(result.job,now))return 'review';
   try{await dispatch({number:'+91'+result.n,idempotencyKey:id});return 'submitted'}
   catch{return 'review'}
 }
