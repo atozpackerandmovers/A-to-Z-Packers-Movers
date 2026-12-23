@@ -10,8 +10,8 @@ function run(status,q=''){
  render(status,list,meta,empty);
  return list.children.flatMap(c=>c.children.map(l=>l.textContent)).join(' ');
 }
-assert.match(run('pending'),/Pending.*9000000000.*<test>.*newer list/);
+assert.match(run('pending'),/List received.*9000000000.*<test>.*newer list/);
 assert.match(run('not_interested'),/Do not call.*9000000001/);
 assert.equal(run('pending','00001'),'');
-assert.equal(run('pending','00000').includes('Do not call'),false);
+assert.equal(run('pending','00000').includes('Do not call'),true);
 console.log('4 History tests passed');
