@@ -537,21 +537,23 @@ function showAmanCalls(status,list,meta,empty){
   const completed=new Map();
   for(const r of historyFirebaseRows){
     if(/^TEST\s*-/i.test(r.customer_name||''))continue;
-    const key=normalize(r.contact_number);
-    if(key.length===10)completed.set(key,Math.max(completed.get(key)||0,Date.parse(r.created_at)||0));
+    for(const number of [r.contact_number,r.alt_contact]){
+      const key=normalize(number);
+      if(key.length===10)completed.set(key,Math.max(completed.get(key)||0,Date.parse(r.firebase_saved_at||r.created_at)||0));
+    }
   }
   const rows=amanCalls.filter(r=>r.status===status && String(r.contact_number).includes(query))
     .sort((a,b)=>Date.parse(b.called_at)-Date.parse(a.called_at));
-  meta.textContent=rows.length+' call(s) • IST • No automatic calls';
+  meta.textContent=rows.length+' call(s) • IST • Check for a newer list before any manual follow-up';
   for(const r of rows){
     const card=document.createElement('article');
     card.className='card-surface';
     card.style.cssText='padding:16px;margin-bottom:12px;overflow-wrap:anywhere';
     const laterList=completed.get(normalize(r.contact_number))>Date.parse(r.called_at);
-    const label=status==='pending'?'🟡 Pending':'🔴 Not Interested • Do not call';
+    const label=status==='pending'?(laterList?'🟢 List received • Do not call':'🟡 Pending'):'🔴 Not Interested • Do not call';
     const date=new Date(r.called_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});
     for(const value of [label,r.contact_number,'Call • '+date,'Customer • '+r.reply,
-      status==='pending'&&laterList?'A newer list has this number. Verify before contacting.':'']){
+      status==='pending'&&laterList?'A newer list has this number. Follow-up stopped.':'']){
       if(!value)continue;
       const line=document.createElement('p');
       line.textContent=value;
