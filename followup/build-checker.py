@@ -11,6 +11,8 @@ s=s.replace('     await writeOnce(e,auth,env.OWNER_TEST_PHONE);',"""     let ent
      if(entry){
        if(entry.status==='not_interested') await log('blocked:once:'+await hash(['callback',entry.contact_number]),'verified','refused');
        await storeFollowup(e,auth,entry);
+       const job=eveningJob({...entry,finished_at:e.updated_at});
+       if(job)await log('due:'+row.id,'queued',String(Date.parse(job.due_at)));
        await log(row.id,'verified',entry.status);
        continue;
      }
