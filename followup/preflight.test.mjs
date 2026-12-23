@@ -16,8 +16,10 @@ assert.equal(check([],{},[job],now-1),'waiting');
 assert.equal(check([],{},[job],now+300000),'review');
 assert.equal(check([],{due_at:'2026-12-23T13:30:00Z'},[job],now+3600000),'review');
 let sent=0,claimed=false,fail=true,docs=[];
-const db={collection:name=>({doc:()=>name,select:()=>name+'Query'}),runTransaction:fn=>fn({
-get:async key=>{
+let late=[];
+const ref=key=>({key,get:async()=>key==='aman_followups'?{exists:true,data:()=>job}:{docs:key==='item_historyQuery'?late:[{data:()=>job}]}});
+const db={collection:name=>({doc:()=>ref(name),select:()=>ref(name+'Query')}),runTransaction:fn=>fn({
+get:async ({key})=>{
  if(fail)throw Error('offline');
  if(key==='aman_followups')return {exists:true,data:()=>job};
  if(key==='aman_callback_claims')return {exists:claimed};
@@ -27,5 +29,7 @@ const run=()=>runDue({db,id,dispatch:async()=>{sent++},enabled:true,clock:()=>no
 assert.equal(await run(),'review');fail=false;
 docs=[{data:()=>job,createTime:{toMillis:()=>now-500}}];
 assert.equal(await run(),'list_received');assert.equal(sent,0);
-docs=[];assert.equal(await run(),'submitted');assert.equal(await run(),'already_claimed');assert.equal(sent,1);
+late=docs;docs=[];assert.equal(await run(),'already_claimed');
+claimed=false;assert.equal(await run(),'list_received');assert.equal(sent,0);
+claimed=false;late=[];assert.equal(await run(),'submitted');assert.equal(await run(),'already_claimed');assert.equal(sent,1);
 console.log('Preflight passed, mock calls only');
