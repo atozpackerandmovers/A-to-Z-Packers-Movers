@@ -14,6 +14,7 @@ async function callbackTick(env,now,log){
    if(!entry||!eveningJob(entry)||!withinMinute(eveningJob(entry),Date.now()))continue;
    const n=entry.contact_number;
    const key='once:'+await hash(['callback',n]);
+   if(await db.prepare("SELECT ref FROM aman_sync WHERE ref=?").bind('blocked:'+key).first())continue;
    const claim=await db.prepare("INSERT OR IGNORE INTO aman_sync VALUES(?, 'claimed', 'one_attempt', ?)").bind(key,now).run();
    if(claim.meta?.changes!==1)continue;
    const check=async()=>{const r=await env.CHECK.fetch('https://private/check',{method:'POST',body:JSON.stringify({phone:n,since:entry.called_at})});return r.status===200&&(await r.text())==='clear'};
@@ -22,7 +23,7 @@ async function callbackTick(env,now,log){
    const recent=await provider(env,'v2/agent/'+AGENT_ID+'/executions?page_number=1&page_size=50&call_type=outbound&provider=vobiz');
    if(!Array.isArray(recent.data)||!recent.data.some(x=>x.id===ref)||recent.data.some(x=>x.id!==ref&&(!Number.isFinite(Date.parse(x.created_at))||Date.parse(x.created_at)>=Date.parse(entry.called_at)&&phoneIN(x.telephony_data?.to_number||x.user_number)===n))){await log(marker,'held','recent');continue}
    if(!await check()||!withinMinute(eveningJob(entry),Date.now())){await log(marker,'held','history_or_time');continue}
-   const r=await fetch('https://api.bolna.ai/call',{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),headers:{Authorization:'Bearer '+env.BOLNA_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({agent_id:AGENT_ID,recipient_phone_number:n,from_phone_number:'+917965864343'})});
+   const r=await fetch('https://api.bolna.ai/call',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(10000),headers:{Authorization:'Bearer '+env.BOLNA_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({agent_id:AGENT_ID,recipient_phone_number:n,from_phone_number:'+917965864343'})});
    await log(marker,r.ok?'submitted':'review','provider_'+r.status);
   }catch{await log(marker,'review','check_failed')}
  }
