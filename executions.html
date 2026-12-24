@@ -2966,12 +2966,14 @@
     const AZP_ETA_EXEC_DRIVER_MAP=[
       {id:'DRIVER_MAHESH_001',name:'Mahesh',vehicle:'OD-33-AR-8855'},
       {id:'DRIVER_AJAY_001',name:'Ajay',vehicle:'OD-05-BD-8855'},
-      {id:'DRIVER_SOMNATH_001',name:'Somnath',vehicle:'OD-05-AP-9537'}
+      {id:'DRIVER_SOMNATH_001',name:'Somnath',vehicle:'OD-05-AP-9537'},
+      {id:'DRIVER_SANJAY_001',name:'Sanjay_Drv',vehicle:'OD-05-BS-8855',pendingPilot:true},
+      {id:'DRIVER_SANTOSH_001',name:'Santosh',vehicle:'OD-02-BY-8855',pendingPilot:true}
     ];
     function azpEtaKnownDriverId(job,eta){
       const ids=azpEtaAssignedDriverIds(job),names=azpEtaAssignedDriverCandidates(job),vehicle=azpEtaVehicleKey(job?.vehicle_number||job?.vehicle_no||job?.vehicleNumber||job?.plan_vehicle_number||job?.assigned_vehicle||eta?.eta_vehicle_number);
       const etaId=String(eta?.eta_driver_id||'').trim();
-      const matches=AZP_ETA_EXEC_DRIVER_MAP.filter(d=>(!ids.length||ids.every(id=>id===d.id))&&(!vehicle||vehicle===azpEtaVehicleKey(d.vehicle))&&(ids.includes(d.id)||names.some(n=>azpEtaNameMatches(n,d.name))||(!ids.length&&!names.length&&vehicle===azpEtaVehicleKey(d.vehicle))));
+      const matches=AZP_ETA_EXEC_DRIVER_MAP.filter(d=>(!ids.length||ids.every(id=>id===d.id))&&(!vehicle||vehicle===azpEtaVehicleKey(d.vehicle))&&(ids.includes(d.id)||names.some(n=>d.pendingPilot?azpEtaNameKey(n)===azpEtaNameKey(d.name):azpEtaNameMatches(n,d.name))||(!ids.length&&!names.length&&vehicle===azpEtaVehicleKey(d.vehicle))));
       return matches.length===1&&(!etaId||etaId===matches[0].id)?matches[0].id:'';
     }
     function azpEtaNameMatches(a,b){const x=azpEtaNameKey(a),y=azpEtaNameKey(b);return !!(x&&y&&(x===y||(x.length>=4&&y.length>=4&&(x.includes(y)||y.includes(x)))))}
@@ -2982,6 +2984,8 @@
     }
     function azpExecutionEtaForJob(job){
       const jobKey=azpEtaJobKey(job),driverNames=azpEtaAssignedDriverCandidates(job),driverUids=azpEtaAssignedDriverUids(job),driverIds=azpEtaAssignedDriverIds(job),jobVehicle=azpEtaVehicleKey(job?.vehicle_number||job?.vehicle_no||job?.vehicleNumber||job?.plan_vehicle_number||job?.assigned_vehicle);
+      // Newly mapped profiles have not passed the device/access acceptance gate. Do not display saved estimates from another driver.
+      if(AZP_ETA_EXEC_DRIVER_MAP.some(d=>d.pendingPilot&&(driverIds.includes(d.id)||driverNames.some(n=>azpEtaNameKey(n)===azpEtaNameKey(d.name))||jobVehicle===azpEtaVehicleKey(d.vehicle))))return null;
       if(!jobKey||(!driverUids.length&&!driverIds.length&&!driverNames.length&&!jobVehicle))return null;
       const candidates=allData.filter(r=>String(r.module||r.collection||'').toLowerCase()==='eta'&&azpEtaJobKey({job_id:r.eta_job_id})===jobKey);
       const scored=candidates.map(r=>{
@@ -6108,7 +6112,9 @@ const pgmPersistence=setPersistence(pgmAuth,browserLocalPersistence).catch(async
 }).then(()=>{pgmPersistenceReady=true;return true},()=>{pgmAuthMessage='GPS sign-in storage unavailable. Reload to try again.';return false});
 function pgmAuthorized(){return !pgmSignedOutIntent&&!pgmLogoutBusy&&pgmPersistenceReady&&pgmUser?.uid===PGM_ADMIN_UID&&pgmAuth.currentUser?.uid===PGM_ADMIN_UID&&pgmApp.options.projectId===pgmCfg.projectId&&pgmApp.options.databaseURL===pgmCfg.databaseURL}
 
-const PGM_LIMIT=60,PGM_MILEAGE={OD05AP9537:8.5,OD33AR8855:13,OD05BS8855:8,OD05BD8855:8,OD02BY8855:13},PGM_DRIVERS=[{id:'DRIVER_MAHESH_001',name:'Mahesh',vehicle:'OD-33-AR-8855'},{id:'DRIVER_AJAY_001',name:'Ajay',vehicle:'OD-05-BD-8855'},{id:'DRIVER_SOMNATH_001',name:'Somnath',vehicle:'OD-05-AP-9537'}];
+const PGM_LIMIT=60,PGM_MILEAGE={OD05AP9537:8.5,OD33AR8855:13,OD05BS8855:8,OD05BD8855:8,OD02BY8855:13},PGM_DRIVERS=[{id:'DRIVER_MAHESH_001',name:'Mahesh',vehicle:'OD-33-AR-8855'},{id:'DRIVER_AJAY_001',name:'Ajay',vehicle:'OD-05-BD-8855'},{id:'DRIVER_SOMNATH_001',name:'Somnath',vehicle:'OD-05-AP-9537'},
+      {id:'DRIVER_SANJAY_001',name:'Sanjay_Drv',vehicle:'OD-05-BS-8855',pendingPilot:true},
+      {id:'DRIVER_SANTOSH_001',name:'Santosh',vehicle:'OD-02-BY-8855',pendingPilot:true}];
 const pgmState=new Map(PGM_DRIVERS.map(d=>[d.id,{profile:null,live:null}]));let pgmStarted=false,pgmAuthReady=false,pgmUser=null,pgmErrors=new Map(),pgmUnsubs=[],pgmFuelRows=[],pgmFuelTimer=0;
 const pgmEsc=v=>String(v??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 function pgmFirst(o,keys){for(const k of keys){const v=o?.[k];if(v!==undefined&&v!==null&&String(v).trim()!=='')return v}return null}
@@ -6333,7 +6339,9 @@ const routeCall=httpsCallable(getFunctions(app,'asia-south1'),'calculateRouteDis
 const DRIVERS=[
   {id:'DRIVER_MAHESH_001',name:'Mahesh',vehicle:'OD-33-AR-8855'},
   {id:'DRIVER_AJAY_001',name:'Ajay',vehicle:'OD-05-BD-8855'},
-  {id:'DRIVER_SOMNATH_001',name:'Somnath',vehicle:'OD-05-AP-9537'}
+  {id:'DRIVER_SOMNATH_001',name:'Somnath',vehicle:'OD-05-AP-9537'},
+      {id:'DRIVER_SANJAY_001',name:'Sanjay_Drv',vehicle:'OD-05-BS-8855',pendingPilot:true},
+      {id:'DRIVER_SANTOSH_001',name:'Santosh',vehicle:'OD-02-BY-8855',pendingPilot:true}
 ];
 const routeStarted=new Map(),busy=new Set();
 let signedInUser=null,generation=0,rows=Array.isArray(window.__AZP_SHARED_EXECUTION_ROWS__)?window.__AZP_SHARED_EXECUTION_ROWS__:[];
@@ -6345,12 +6353,14 @@ function gpsReason(d){
   if(!pgmAuthorized())return 'Connect the existing authorized GPS Admin session in Live GPS.';
   if(!authorized())return 'GPS Admin authentication is changing or could not be verified. ETA is paused.';
   if(!d)return 'Assigned GPS driver is unavailable.';
+  if(d.pendingPilot&&!expectedUids[d.id])return 'Production GPS profile saved; exact UID pin, restricted access and device validation pending.';
   const keys=['profile','live'].map(child=>d.name+' '+child);
   if(keys.some(key=>pgmErrors.has(key)))return 'GPS child read failed. Check the existing Live GPS session and access.';
   if(pgmConnected!==true)return 'Live GPS is disconnected. Waiting for its existing connection.';
   if(!keys.every(key=>pgmReadStatus.get(key)==='ok'))return 'Waiting for the authorized driver profile and GPS report.';
   if(pgmRecoveryFloor.has(d.id))return 'GPS reconnected; waiting for a newer report.';
   const node=pgmState.get(d.id),profile=node?.profile,live=node?.live;
+  if(d.pendingPilot&&profile?.pilotEnabled!==true)return 'Production GPS pilot is not enabled.';
   if(!profile||!live||profile.driverId!==d.id||String(first(profile,['driverUid','driver_uid','authUid','auth_uid','uid'])||'')!==expectedUids[d.id]||vehicleKey(first(profile,['vehicleNumber','vehicle_number','vehicle']))!==vehicleKey(d.vehicle)||(live.driverId!=null&&live.driverId!==d.id)||(first(live,['driverUid','driver_uid','authUid','auth_uid','uid'])&&String(first(live,['driverUid','driver_uid','authUid','auth_uid','uid']))!==expectedUids[d.id])||(first(live,['vehicleNumber','vehicle_number','vehicle'])&&vehicleKey(first(live,['vehicleNumber','vehicle_number','vehicle']))!==vehicleKey(d.vehicle)))return 'GPS driver/profile binding does not match the assigned vehicle.';
   const point=gpsPoint(d,node),report=pgmGpsData(node);
   const pointAge=point?Date.now()-point.ts:Infinity;
@@ -6394,6 +6404,7 @@ function jobMatchesDriver(r,d){
   const ids=assignedIds(r),names=assignedNames(r),vehicle=vehicleKey(first(r,['vehicle_number','vehicle_no','vehicleNumber','plan_vehicle_number','assigned_vehicle']));
   const uids=['assigned_driver_uid','driver_uid','driverUid','assignedDriverUid'].map(k=>String(r?.[k]||'').trim()).filter(Boolean);
   if(ids.some(id=>id!==d.id)||uids.some(uid=>uid!==expectedUids[d.id])||(vehicle&&vehicle!==vehicleKey(d.vehicle)))return false;
+  if(d.pendingPilot){if(!expectedUids[d.id]||(names.length&&!names.some(n=>nameKey(n)===nameKey(d.name))))return false;return ids.includes(d.id)||uids.includes(expectedUids[d.id])||names.some(n=>nameKey(n)===nameKey(d.name))||(!ids.length&&!uids.length&&!names.length&&vehicle===vehicleKey(d.vehicle));}
   return ids.includes(d.id)||uids.includes(expectedUids[d.id])||names.some(n=>nameMatch(n,d.name))||(vehicle&&vehicle===vehicleKey(d.vehicle));
 }
 function indiaToday(){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())}
