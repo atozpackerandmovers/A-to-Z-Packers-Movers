@@ -2396,10 +2396,10 @@
       </div>`;window.azpCalcFabric();
     }
     // ===== LATEST PRODUCTION GPS: /gpsProduction/v1 driver-specific read-only monitor =====
-    const azpProductionDrivers={mahesh:{id:'DRIVER_MAHESH_001',vehicle:'OD-33-AR-8855'},ajay:{id:'DRIVER_AJAY_001',vehicle:'OD-05-BD-8855'},somnath:{id:'DRIVER_SOMNATH_001',vehicle:'OD-05-AP-9537'}};
+    const azpProductionDrivers={mahesh:{id:'DRIVER_MAHESH_001',vehicle:'OD-33-AR-8855'},ajay:{id:'DRIVER_AJAY_001',vehicle:'OD-05-BD-8855'},somnath:{id:'DRIVER_SOMNATH_001',vehicle:'OD-05-AP-9537'},sanjaydrv:{id:'DRIVER_SANJAY_001',vehicle:'OD-05-BS-8855',pendingPilot:true},santosh:{id:'DRIVER_SANTOSH_001',vehicle:'OD-02-BY-8855',pendingPilot:true}};
     let azpProdAuthUser=null,azpProdProfile=null,azpProdLive=null,azpProdError='',azpProdUnsubs=[],azpProdSubscribedId='',azpProdLoginHoldUntil=0;
     window.azpHoldProdLogin=()=>{azpProdLoginHoldUntil=Date.now()+120000};
-    function azpProdDriver(){return azpProductionDrivers[nameKey(currentUser?.name)]||null}
+    function azpProdDriver(){const key=nameKey(currentUser?.name);return Object.hasOwn(azpProductionDrivers,key)?azpProductionDrivers[key]:null}
     function azpProdMs(v){if(v&&typeof v==='object')v=v.timestamp??v.time??v.seconds;const n=Number(v);if(Number.isFinite(n)&&n>0)return n<1e11?n*1000:n;const p=Date.parse(String(v||''));return Number.isFinite(p)?p:0}
     function azpProdFirst(o,keys){for(const k of keys){const v=o?.[k];if(v!==undefined&&v!==null&&String(v).trim()!=='')return v}return null}
     function azpProdNum(v,min,max){const n=Number(v);return Number.isFinite(n)&&n>=min&&n<=max?n:null}
@@ -2414,7 +2414,10 @@
       return {lat:null,lng:null,source:l};
     }
     function azpProdData(){
-      const d=azpProdDriver(),p=azpProdProfile||{},l=azpProdLive||{},loc=azpProdLocation(l),s=loc.source||l;
+      const d=azpProdDriver();
+      // These profiles exist, but production access and device acceptance are still pending. Never display old GPS data for them.
+      if(d?.pendingPilot)return {driverId:d.id,vehicle:d.vehicle,uidVerified:false,coords:false,lat:null,lng:null,ts:0,age:Infinity,tripId:'',status:'pending_activation',speed:null,distance:null,accuracy:null};
+      const p=azpProdProfile||{},l=azpProdLive||{},loc=azpProdLocation(l),s=loc.source||l;
       const ts=azpProdMs(azpProdFirst(s,['lastUpdateAt','lastUpdateAtMs','last_update_ms','updatedAtMs','timestampMs','lastSyncAt','lastSyncAtMs','timestamp','updatedAt','lastUpdate','last_updated','heartbeatMs','heartbeat_ms'])||azpProdFirst(l,['lastUpdateAt','lastUpdateAtMs','last_update_ms','updatedAtMs','timestampMs','lastSyncAt','lastSyncAtMs','timestamp','updatedAt','lastUpdate','last_updated','heartbeatMs','heartbeat_ms'])),lat=loc.lat,lng=loc.lng,directSpeed=azpProdNum(azpProdFirst(l,['verifiedSpeedKmh','verified_speed_kmh','speedKmh','speedKmph','speed_kmh','speed']),0,300),speedMps=azpProdNum(azpProdFirst(l,['speedMps','speed_mps']),0,100),meters=azpProdNum(azpProdFirst(l,['distanceMeters','tripDistanceMeters','estimated_total_m','gps_tracked_distance_m']),0,100000000),directKm=azpProdNum(azpProdFirst(l,['tripDistanceKm','trip_distance_km','tripTotalKm','trip_total_km','distanceKm','distance_km']),0,100000);
       const profileUid=String(azpProdFirst(p,['driverUid','driver_uid','authUid','auth_uid','uid'])||''),authUid=String(azpProdAuthUser?.uid||'');
       return {driverId:d?.id||'',profileUid,authUid,uidVerified:!!profileUid&&!!authUid&&profileUid===authUid,name:String(azpProdFirst(p,['driverName','driver_name','name'])||currentUser?.name||''),vehicle:String(azpProdFirst(p,['vehicleNumber','vehicle_number','vehicleNo','vehicle_no'])||d?.vehicle||''),tripId:String(azpProdFirst(l,['activeTripId','tripId','trip_id','active_trip_id'])||''),status:String(azpProdFirst(l,['status','tripStatus','trip_status','trackingStatus','tracking_status'])||'').toLowerCase(),ts,age:ts?Date.now()-ts:Infinity,lat,lng,coords:lat!==null&&lng!==null,speed:directSpeed!==null?directSpeed:(speedMps!==null?speedMps*3.6:null),distance:meters!==null?meters/1000:directKm,accuracy:azpProdNum(azpProdFirst(l,['accuracyMeters','gps_accuracy_m','accuracy_m','accuracyM','accuracy']),0,10000)};
@@ -2422,7 +2425,7 @@
     function azpProdAge(ms){if(!ms)return'Unavailable';const s=Math.max(0,Math.floor((Date.now()-ms)/1000));if(s<60)return s+' sec ago';const m=Math.floor(s/60);if(m<60)return m+' min ago';const h=Math.floor(m/60);return h+' hr '+m%60+' min ago'}
     function azpStopProdSubscription(){azpProdUnsubs.forEach(fn=>{try{fn()}catch(_){}});azpProdUnsubs=[];azpProdSubscribedId='';azpProdProfile=null;azpProdLive=null}
     function azpSubscribeProductionGps(){
-      const d=azpProdDriver();if(!azpProdAuthUser||!d)return;if(azpProdSubscribedId===d.id)return;azpStopProdSubscription();azpProdSubscribedId=d.id;azpProdError='';
+      const d=azpProdDriver();if(d?.pendingPilot){azpStopProdSubscription();return}if(!azpProdAuthUser||!d)return;if(azpProdSubscribedId===d.id)return;azpStopProdSubscription();azpProdSubscribedId=d.id;azpProdError='';
       azpProdUnsubs.push(onValue(rtdbRef(prodRtdb,`gpsProduction/v1/drivers/${d.id}/profile`),s=>{azpProdProfile=s.exists()?s.val():null;const profileUid=String(azpProdFirst(azpProdProfile,['driverUid','driver_uid','authUid','auth_uid','uid'])||'');azpProdError=!profileUid?'Driver profile UID missing':(profileUid!==azpProdAuthUser?.uid?'Driver UID mismatch — GPS blocked':'');if(!azpProdError&&currentUser?.role==='Driver'){currentUser.firebaseUid=profileUid;localStorage.setItem('azp_staff_login',JSON.stringify(currentUser))}if(currentTab==='tracking')tracking()},e=>{azpProdError=e?.code||e?.message||'RTDB read error';if(currentTab==='tracking')tracking()}));
       azpProdUnsubs.push(onValue(rtdbRef(prodRtdb,`gpsProduction/v1/drivers/${d.id}/live`),s=>{azpProdLive=s.exists()?s.val():null;if(azpProdData().uidVerified){azpProdError='';setTimeout(azpEtaPoll,0)}if(currentTab==='tracking')tracking()},e=>{azpProdError=e?.code||e?.message||'RTDB read error';if(currentTab==='tracking')tracking()}));
     }
@@ -2554,6 +2557,7 @@
     function tracking(){
       if(!azpProdAuthUser&&document.getElementById('prod_gps_email')&&Date.now()<azpProdLoginHoldUntil)return;
       const d=azpProdDriver();if(!d){document.getElementById('content').innerHTML=`<div class="card p-6 border-2 border-orange-200 bg-orange-50"><h3 class="font-black text-xl text-orange-900">Production GPS mapping required</h3><p class="font-bold text-orange-800 mt-2">${esc(currentUser?.name||'This driver')} ka Production Driver ID abhi mapping list me nahi hai. Admin ko unique DRIVER ID assign karna hoga. Purana GPS data change ya delete nahi kiya gaya.</p></div>`;return}
+      if(d.pendingPilot){azpStopProdSubscription();document.getElementById('content').innerHTML=`<div class="card p-6 border-2 border-blue-200 bg-blue-50"><h3 class="font-black text-xl text-blue-900">Production GPS profile assigned</h3><p class="font-bold mt-2">${esc(currentUser?.name||'Driver')} · ${esc(d.vehicle)}</p><p class="mt-2">Driver ID: <b>${esc(d.id)}</b></p><p class="font-bold mt-3 text-orange-800">GPS activation pending</p><p class="mt-2">GPS access and the driver device must be verified before live location, distance and ETA are available. No location or ETA is being estimated yet.</p></div>`;return}
       if(azpProdAuthUser)azpSubscribeProductionGps();const x=azpProdData(),fresh=x.age<=120000,stale=x.age>600000,stopped=x.status.includes('stop')||x.status.includes('offline'),live=fresh&&!stopped,delayed=!fresh&&!stale,over=live&&x.speed!==null&&x.speed>60;
       const state=over?'⚠️ OVER SPEED':live?'🟢 GPS LIVE':delayed?'🟠 GPS DELAYED':stopped?'🔴 GPS STOPPED':'🔴 GPS STALE',map=x.coords?`https://www.google.com/maps?q=${x.lat},${x.lng}`:'';
       document.getElementById('content').innerHTML=`<div class="space-y-4"><div class="azp-gps-hero"><p class="text-xs font-black uppercase text-emerald-200">Latest Production GPS • ${esc(d.id)}</p><h3 class="text-2xl font-black mt-1">📍 ${esc(x.name||currentUser.name)} Live GPS</h3><p class="text-sm font-bold text-white/75 mt-2">Source: <b>/gpsProduction/v1/drivers/${esc(d.id)}/live</b>. Old browser GPS values are not shown here.</p>
