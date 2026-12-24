@@ -1,0 +1,14 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {gpsObservation,evaluate,snapshot}=require('../gps-eta-view.js');
+const now=Date.UTC(2026,11,24,12,0,0);
+const fix={lat:20.5,lng:85.8,locationTimestampMs:now-10000,activeTripId:'trip-001',status:'running'};
+test('fresh observed location, active trip',()=>{const p=gpsObservation(fix,now);assert.equal(p.fresh,true);assert.equal(p.active,true);assert.equal(p.lat,20.5)});
+test('missing coordinates never coerce to 0,0',()=>{assert.equal(gpsObservation({lat:null,lng:null,locationTimestampMs:now},now).valid,false);assert.equal(gpsObservation({...fix,lat:0,lng:0},now).valid,false)});
+test('heartbeat alone does not make an observation',()=>{assert.equal(gpsObservation({lat:20.5,lng:85.8,lastSyncAt:now,heartbeatMs:now},now).valid,false)});
+test('heartbeat does not renew an old fix',()=>{assert.equal(gpsObservation({...fix,locationTimestampMs:now-120000,lastSyncAt:now},now).fresh,false)});
+test('future timestamp is rejected',()=>{assert.equal(gpsObservation({...fix,locationTimestampMs:now+1000},now).valid,false)});
+test('stopped or missing trip cannot be active',()=>{assert.equal(gpsObservation({...fix,status:'stopped'},now).active,false);assert.equal(gpsObservation({...fix,activeTripId:''},now).active,false)});
+test('nested GPS with explicit fix timestamp',()=>{const p=gpsObservation({location:{latitude:20.5,longitude:85.8,gpsTimestampMs:now-2000},activeTripId:'trip-2',status:'running'},now);assert.equal(p.fresh,true);assert.equal(p.lng,85.8)});
+test('legacy observation report is marked nonexplicit',()=>{const p=gpsObservation({lat:20.5,lng:85.8,lastUpdateAt:now-1000,activeTripId:'trip-3'},now);assert.equal(p.fresh,true);assert.equal(p.explicitTimestamp,false)});
+test('ETA remains pinned to original arrival, stale estimate unavailable',()=>{const s=snapshot({eta_gps_timestamp_ms:now-1000,eta_updated_at_ms:now,eta_duration_seconds:100,eta_remaining_distance_meters:200});assert.equal(evaluate(s,now+1000).remaining,'00:01:39');assert.equal(evaluate(s,now+61000).state,'UNAVAILABLE')});
