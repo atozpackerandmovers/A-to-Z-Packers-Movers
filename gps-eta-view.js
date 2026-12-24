@@ -77,7 +77,33 @@
       for(const key of ['reason','arrival','remaining','distance']) {const node=el.querySelector(`[data-eta-field="${key}"]`);if(node)node.textContent=v[key];}
     });
   }
-  const api=Object.freeze({snapshot,evaluate,html,tick,routeTiming,MAX_AGE_MS,deliveryKey,failure,errorReason,savedDetails});
+  // A location observation and a server heartbeat are different facts.
+  // Legacy lastUpdateAt is accepted only as a reported observation; never lastSyncAt/heartbeat.
+  const firstValue=(o,keys)=>{for(const k of keys){const v=o?.[k];if(v!==undefined&&v!==null&&String(v).trim()!=='')return v}return null};
+  function observationMs(v){
+    if(v&&typeof v==='object'){if(typeof v.toMillis==='function')v=v.toMillis();else if(v.seconds!=null)v=Number(v.seconds)*1000;else return 0}
+    const n=numeric(v),ms=n===null?(typeof v==='string'?Date.parse(v):0):n>0&&n<1e11?n*1000:n;
+    return ms>0&&Number.isFinite(new Date(ms).getTime())?ms:0;
+  }
+  function gpsObservation(live,now=Date.now()){
+    if(!live||typeof live!=='object')return {valid:false,reason:'No GPS report'};
+    const explicit=['locationTimestampMs','location_timestamp_ms','gpsTimestampMs','gps_timestamp_ms','fixTimestampMs','fix_timestamp_ms','observedAtMs','observed_at_ms','lastLocationAtMs','lastLocationAt','locationTimestamp','gpsTimestamp'];
+    const reported=['lastUpdateAt','lastUpdateAtMs','last_update_ms','updatedAtMs','timestampMs','timestamp','updatedAt','lastUpdate','last_updated'];
+    const nested=['location','currentLocation','current_location','liveLocation','live_location','lastLocation','last_location','lastKnownLocation','last_known_location','position','coords','coordinates','gps'].map(k=>live[k]).filter(v=>v&&typeof v==='object');
+    for(const point of [live,...nested]){
+      const lat=numeric(firstValue(point,['latitude','lat','currentLatitude','current_latitude'])),lng=numeric(firstValue(point,['longitude','lng','lon','currentLongitude','current_longitude']));
+      if(lat===null||lng===null||Math.abs(lat)>90||Math.abs(lng)>180||(lat===0&&lng===0))continue;
+      const explicitStamp=firstValue(point,explicit)??firstValue(live,explicit);
+      const raw=explicitStamp??firstValue(point,reported);
+      const ts=observationMs(raw),age=ts?now-ts:Infinity;
+      const status=String(firstValue(live,['status','tripStatus','trip_status','trackingStatus','tracking_status'])||'').toLowerCase();
+      const tripId=String(firstValue(live,['activeTripId','tripId','trip_id','active_trip_id'])||'');
+      const active=!!tripId&&!/stop|offline|completed|cancel|ended|paused/.test(status);
+      return {valid:!!ts&&age>=0,lat,lng,ts,age,active,tripId,explicitTimestamp:explicitStamp!=null,fresh:!!ts&&age>=0&&age<=MAX_AGE_MS};
+    }
+    return {valid:false,reason:'Invalid or missing coordinates'};
+  }
+  const api=Object.freeze({gpsObservation,snapshot,evaluate,html,tick,routeTiming,MAX_AGE_MS,deliveryKey,failure,errorReason,savedDetails});
   root.AzpEtaView=api;
   if(typeof module==='object' && module.exports) module.exports=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

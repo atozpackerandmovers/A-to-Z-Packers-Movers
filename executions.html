@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <script src="gps-eta-view.js?v=20261021-stability1"></script>
+  <script src="gps-eta-view.js?v=20261224-gps-observation1"></script>
   <script src="/quotation-notes.js?v=4"></script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -2971,7 +2971,8 @@
     function azpEtaKnownDriverId(job,eta){
       const ids=azpEtaAssignedDriverIds(job),names=azpEtaAssignedDriverCandidates(job),vehicle=azpEtaVehicleKey(job?.vehicle_number||job?.vehicle_no||job?.vehicleNumber||job?.plan_vehicle_number||job?.assigned_vehicle||eta?.eta_vehicle_number);
       const etaId=String(eta?.eta_driver_id||'').trim();
-      return AZP_ETA_EXEC_DRIVER_MAP.find(d=>etaId===d.id||ids.includes(d.id)||names.some(n=>azpEtaNameMatches(n,d.name))||(vehicle&&vehicle===azpEtaVehicleKey(d.vehicle)))?.id||'';
+      const matches=AZP_ETA_EXEC_DRIVER_MAP.filter(d=>(!ids.length||ids.every(id=>id===d.id))&&(!vehicle||vehicle===azpEtaVehicleKey(d.vehicle))&&(ids.includes(d.id)||names.some(n=>azpEtaNameMatches(n,d.name))||(!ids.length&&!names.length&&vehicle===azpEtaVehicleKey(d.vehicle))));
+      return matches.length===1&&(!etaId||etaId===matches[0].id)?matches[0].id:'';
     }
     function azpEtaNameMatches(a,b){const x=azpEtaNameKey(a),y=azpEtaNameKey(b);return !!(x&&y&&(x===y||(x.length>=4&&y.length>=4&&(x.includes(y)||y.includes(x)))))}
     function azpEtaRecordMs(r){
@@ -2985,7 +2986,7 @@
       const candidates=allData.filter(r=>String(r.module||r.collection||'').toLowerCase()==='eta'&&azpEtaJobKey({job_id:r.eta_job_id})===jobKey);
       const scored=candidates.map(r=>{
         let score=0;const uid=String(r.eta_driver_uid||'').trim(),id=String(r.eta_driver_id||'').trim(),name=String(r.eta_driver_name||r.driver_name||'').trim(),vehicle=azpEtaVehicleKey(r.eta_vehicle_number||r.vehicle_number);
-        if((uid&&driverUids.length&&!driverUids.includes(uid))||(id&&driverIds.length&&!driverIds.includes(id)))return {r,score:0};
+        if((uid&&driverUids.length&&!driverUids.includes(uid))||(id&&driverIds.length&&!driverIds.includes(id))||(vehicle&&jobVehicle&&vehicle!==jobVehicle))return {r,score:0};
         if(uid&&driverUids.includes(uid))score=Math.max(score,100);
         if(id&&driverIds.includes(id))score=Math.max(score,80);
         if(name&&driverNames.some(v=>azpEtaNameMatches(name,v)))score=Math.max(score,60);
@@ -3040,7 +3041,7 @@
       const eta=azpExecutionEtaForJob(r);
       if(!eta)return false;
       const freshMs=Number(eta.eta_gps_timestamp_ms||0)||azpEtaRecordMs(eta);
-      return freshMs>0 && Date.now()-freshMs<=60*1000;
+      return freshMs>0 && Date.now()-freshMs>=0 && Date.now()-freshMs<=60*1000;
     }
     function azpPlanningPriority(r){
       const status=azpPlanningStatus(r),date=azpPlanningDate(r),today=azpLocalTodayISO();
@@ -6222,7 +6223,7 @@ function pgmCard(d){
   const state=over?'OVER SPEED':!pgmAuthorized()?'GPS SIGN-IN REQUIRED':denied?'GPS READ DENIED':pgmConnected===false?'GPS OFFLINE':!ready?'GPS CHECKING':!x?.ts?'GPS UNAVAILABLE':clockAhead?'GPS CLOCK AHEAD':recovering?'GPS AWAITING NEW REPORT':fresh&&!active?'GPS STOPPED':fresh?'GPS DATA RECENT':stale?'GPS STALE':'GPS DELAYED';
   const speed=active&&x.speed!==null?x.speed.toFixed(1)+' KM/H':'Unavailable',distance=available&&!clockAhead&&x.distance!==null?x.distance.toFixed(3)+' KM'+(!fresh?' (last known)':''):'Unavailable',accuracy=available&&!clockAhead&&x.accuracy!==null?x.accuracy.toFixed(1)+' m'+(!fresh?' (last known)':''):'Unavailable';
   const stamp=pgmAuthorized()&&!denied&&x?.ts?pgmGpsTime(x.ts)+' ('+pgmAge(x.ts)+'; '+x.source+')':'Unavailable';
-  const map=available&&x.lat!==null&&x.lng!==null?`https://www.google.com/maps?q=${x.lat},${x.lng}`:'';
+  const observation=AzpEtaView.gpsObservation(raw?.live);const map=available&&fresh&&observation.valid&&observation.fresh&&observation.active?`https://www.google.com/maps?q=${observation.lat},${observation.lng}`:'';
   const vehicle=pgmFirst(raw?.profile,['vehicleNumber','vehicle_number','vehicleNo','vehicle_no'])||d.vehicle;
   const metric=(label,value,extra='')=>`<div class="azp-pgm-metric p-metric ${extra}"><span>${label}</span><b>${value==='Unavailable'?'<span class="p-unknown" aria-hidden="true">—</span><span class="p-unavailable">Unavailable</span>':pgmEsc(value)}</b></div>`;
   return `<article class="azp-pgm-card p-panel ${over?'overspeed':''}" data-pgm-card="${d.id}" aria-label="${pgmEsc(d.name)} vehicle GPS" ${d.id===pgmSelected?'':'hidden'}><div class="azp-pgm-head p-selected" data-pgm-part="head"><div><h3 class="azp-pgm-vehicle">${pgmEsc(vehicle)}</h3><p class="azp-pgm-name">${pgmEsc(d.name)} · Vehicle overview</p></div><span class="azp-pgm-status p-status ${over?'over':fresh?'live':''}">${state}</span></div><div class="azp-pgm-metrics p-metrics" data-pgm-part="metrics">${metric('LIVE SPEED',speed)}${metric('TRIP DISTANCE',distance)}${metric('GPS ACCURACY',accuracy)}${metric('LAST UPDATE',stamp,'azp-pgm-update')}</div>${pgmDistanceBreakdownHtml(raw,fresh)}<div class="p-location" data-pgm-part="actions"><div class="p-section-head"><h3>Reported location</h3><span>Selected vehicle only</span></div><div class="p-map-placeholder"><div><svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M24 42s13-13.5 13-24a13 13 0 0 0-26 0c0 10.5 13 24 13 24Z" stroke="currentColor" stroke-width="1.6"/><circle cx="24" cy="18" r="4.5" stroke="currentColor" stroke-width="1.6"/></svg><b>${map?'Reported point available':'Location not available'}</b><p>${map?'No embedded map is available in this view. Open the reported coordinates externally.':'A usable GPS report and authorized access are required to show location.'}</p>${map?`<a class="p-btn azp-pgm-map" href="${map}" target="_blank" rel="noopener noreferrer" aria-label="Open ${pgmEsc(d.name)} reported location in Google Maps">Open in Google Maps ↗</a>`:'<button class="p-btn" disabled>Open in Google Maps ↗</button>'}</div></div><div class="p-location-foot"><span>${map?(fresh?'Reported location; check timestamp':'Last known location; check timestamp'):'No verified coordinates shown'}</span>${available?`<button type="button" class="p-btn" data-pgm-driver="${d.id}">Add fuel</button>`:''}</div></div></article>`;
@@ -6409,13 +6410,12 @@ function currentJob(d){
   }).sort((a,b)=>b.score-a.score)[0]||null;
 }
 function gpsPoint(d,node){
-  const profile=node?.profile||{},live=node?.live||{};
-  const lat=num(first(live,['latitude','lat','currentLatitude','current_latitude']),-90,90),lng=num(first(live,['longitude','lng','currentLongitude','current_longitude']),-180,180);
-  const ts=toMs(first(live,['lastUpdateAt','lastUpdateAtMs','last_update_ms','updatedAtMs','timestampMs','lastSyncAt','lastSyncAtMs','last_sync_ms','timestamp','updatedAt','lastUpdate','last_updated','heartbeatMs','heartbeat_ms']));
-  if(lat===null||lng===null||!ts)return null;
-  return {lat,lng,ts,driverId:d.id,driverName:String(first(profile,['driverName','driver_name','name'])||d.name),driverUid:String(first(profile,['driverUid','driver_uid','authUid','auth_uid','uid'])||''),vehicle:String(first(live,['vehicleNumber','vehicle_number','vehicle'])||first(profile,['vehicleNumber','vehicle_number','vehicle'])||d.vehicle)};
-}
-function plusCode(latitude,longitude){
+   const profile=node?.profile||{},live=node?.live||{},observation=AzpEtaView.gpsObservation(live);
+   if(!observation.valid||!observation.fresh||!observation.active)return null;
+   const {lat,lng,ts}=observation;
+   return {lat,lng,ts,driverId:d.id,driverName:String(first(profile,['driverName','driver_name','name'])||d.name),driverUid:String(first(profile,['driverUid','driver_uid','authUid','auth_uid','uid'])||''),vehicle:String(first(live,['vehicleNumber','vehicle_number','vehicle'])||first(profile,['vehicleNumber','vehicle_number','vehicle'])||d.vehicle)};
+ }
+ function plusCode(latitude,longitude){
   const alphabet='23456789CFGHJMPQRVWX',resolutions=[20,1,.05,.0025,.000125];
   let lat=Math.min(90,Math.max(-90,Number(latitude))),lng=Number(longitude);while(lng<-180)lng+=360;while(lng>=180)lng-=360;if(lat===90)lat-=1e-12;lat+=90;lng+=180;let code='';
   for(const resolution of resolutions){const a=Math.floor(lat/resolution),b=Math.floor(lng/resolution);lat-=a*resolution;lng-=b*resolution;code+=alphabet[a]+alphabet[b];if(code.length===8)code+='+'}
@@ -6440,7 +6440,7 @@ async function heal(d,point){
     if(!requestCurrent(d,job,state,point,ticket))throw Error('Job, login or GPS changed while calculating ETA; recalculation required.');
     const timing=AzpEtaView.routeTiming(response?.data,now),distanceMeters=timing.distanceMeters,seconds=timing.durationSeconds;
     const arrival=new Date(timing.arrivalMs),parts=arrivalParts(arrival),distanceKm=distanceMeters/1000,durationText=seconds>=3600?Math.floor(seconds/3600)+' hr '+Math.round((seconds%3600)/60)+' min':Math.max(1,Math.round(seconds/60))+' min';
-    const data={module:'eta',collection:'eta',eta_version:'Phase 2.5 Execution GPS Self-Healer',eta_route_method:'Existing Google Routes with production GPS',eta_status:'Live',eta_sync_status:'Synced',eta_job_status:status(job),eta_job_id:key,eta_source_job_document:String(job.id||''),eta_driver_id:d.id,eta_driver_uid:point.driverUid||signedInUser.uid||'',eta_driver_name:d.name,eta_vehicle_number:point.vehicle||d.vehicle,eta_current_latitude:point.lat,eta_current_longitude:point.lng,eta_current_location:'Live GPS '+point.lat.toFixed(6)+', '+point.lng.toFixed(6),eta_origin_plus_code:origin,eta_destination:dest,eta_remaining_distance_meters:distanceMeters,eta_remaining_distance_text:distanceKm.toLocaleString('en-IN',{maximumFractionDigits:1})+' KM',eta_duration_seconds:seconds,eta_duration_text:durationText,eta_arrival_iso:arrival.toISOString(),eta_arrival_day:parts.day,eta_arrival_time:parts.time,eta_gps_timestamp_ms:point.ts,eta_updated_at_ms:now,eta_route_time_basis:'CLIENT_REQUEST_START',eta_route_requested_at_ms:now,eta_route_received_at_ms:Date.now(),eta_source:'Production RTDB via Execution ETA self-healer',customer_tracking_ready:'Yes',updatedAt:serverTimestamp()};
+    const data={module:'eta',collection:'eta',eta_version:'Phase 2.5 Execution GPS Self-Healer',eta_route_method:'Existing Google Routes with production GPS',eta_status:'Live',eta_sync_status:'Synced',eta_job_status:status(job),eta_job_id:key,eta_source_job_document:String(job.id||''),eta_driver_id:d.id,eta_driver_uid:point.driverUid||signedInUser.uid||'',eta_driver_name:d.name,eta_vehicle_number:point.vehicle||d.vehicle,eta_current_latitude:point.lat,eta_current_longitude:point.lng,eta_current_location:'Live GPS '+point.lat.toFixed(6)+', '+point.lng.toFixed(6),eta_origin_plus_code:origin,eta_destination:dest,eta_remaining_distance_meters:distanceMeters,eta_remaining_distance_text:distanceKm.toLocaleString('en-IN',{maximumFractionDigits:1})+' KM',eta_duration_seconds:seconds,eta_duration_text:durationText,eta_arrival_iso:arrival.toISOString(),eta_arrival_day:parts.day,eta_arrival_time:parts.time,eta_gps_timestamp_ms:point.ts,eta_updated_at_ms:now,eta_route_time_basis:'CLIENT_REQUEST_START',eta_route_requested_at_ms:now,eta_route_received_at_ms:Date.now(),eta_source:'Production RTDB via Execution ETA self-healer',customer_tracking_ready:'No',updatedAt:serverTimestamp()};
     const id=('ETA_'+key+'_'+d.name).replace(/[^a-zA-Z0-9_-]/g,'_').slice(0,120);
     phase='save';
     await setDoc(doc(fs,'azpExecutionRecords',id),data,{merge:true});
