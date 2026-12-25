@@ -27,7 +27,14 @@ export async function runVerifiedOrder(id,env,dependencies={}) {
    },
    async reserve(id,phone){
      const result=await db.prepare("INSERT OR IGNORE INTO aman_owner_claims(id,phone,claimed_ms) SELECT id,phone,? FROM aman_owner_orders WHERE id=? AND phone=? AND state='verified' AND link_sent=1 AND list_pending=1").bind(now(),id,phone).run();
-     return result.success===true && result.meta?.changes===1;
+     if(result.success!==true || result.meta?.changes!==1)return false;
+     // Use the same phoneIN and hash functions as callbackTick, from the same Worker.
+     const n=dependencies.phoneIN(phone);
+     if(!n || ![phone,phone.slice(3)].includes(n))return false;
+     const digest=await dependencies.hash(['callback',n]);
+     if(typeof digest!=='string'||!digest)return false;
+     const shared=await db.prepare("INSERT OR IGNORE INTO aman_sync VALUES(?, 'claimed', 'one_attempt', ?)").bind('once:'+digest,now()).run();
+     return shared.success===true && shared.meta?.changes===1;
    },
    async recordSubmission(id,execution){
      const result=await db.prepare("UPDATE aman_owner_orders SET state='submitted',execution_id=? WHERE id=? AND state='verified'").bind(execution,id).run();
