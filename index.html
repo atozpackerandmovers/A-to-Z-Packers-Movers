@@ -741,7 +741,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <!-- Car Transport – Safe Vehicle Shifting (unchanged) -->
 <div class="bg-white rounded-lg shadow-lg hover:shadow-xl transition-shadow overflow-hidden">
 <div class="w-full h-56 bg-gray-100 flex items-center justify-center">
-<img fetchpriority="low" loading="lazy" decoding="async" alt="Car Transport – Safe Vehicle Shifting" class="w-full h-full object-cover" src="https://i.ibb.co/Lh00XQyt/your-image.jpg"/>
+<img fetchpriority="low" loading="lazy" decoding="async" alt="Car Transport – Safe Vehicle Shifting" class="w-full h-full object-cover" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" data-service-image="https://i.ibb.co/Lh00XQyt/your-image.jpg"/><noscript><img fetchpriority="low" loading="lazy" decoding="async" alt="Car Transport – Safe Vehicle Shifting" class="w-full h-full object-cover" src="https://i.ibb.co/Lh00XQyt/your-image.jpg"/></noscript>
 </div>
 <div class="p-6">
 <h3 class="text-xl font-semibold mb-2">Car Transport – Safe Vehicle Shifting</h3>
@@ -754,7 +754,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <!-- Bike Transport – Scratch-Free Two-Wheeler Relocation (with full image fitted) -->
 <div class="bg-white rounded-lg shadow-lg hover:shadow-xl transition-shadow overflow-hidden">
 <div class="w-full h-56 bg-gray-100 flex items-center justify-center">
-<img fetchpriority="low" loading="lazy" decoding="async" alt="Bike Transport – Scratch-Free Two-Wheeler Relocation" class="w-full h-full object-cover" src="https://i.ibb.co/rJPH1Nj/your-image.jpg"/>
+<img fetchpriority="low" loading="lazy" decoding="async" alt="Bike Transport – Scratch-Free Two-Wheeler Relocation" class="w-full h-full object-cover" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" data-service-image="https://i.ibb.co/rJPH1Nj/your-image.jpg"/><noscript><img fetchpriority="low" loading="lazy" decoding="async" alt="Bike Transport – Scratch-Free Two-Wheeler Relocation" class="w-full h-full object-cover" src="https://i.ibb.co/rJPH1Nj/your-image.jpg"/></noscript>
 </div>
 <div class="p-6">
 <h3 class="text-xl font-semibold mb-2">Bike Transport – Scratch-Free Two-Wheeler Relocation</h3>
@@ -3824,5 +3824,32 @@ You are "A to Z Assistant", the official AI Moving Assistant of A TO Z Packers &
 </script>
 <!-- END AZP CUSTOMER AI ASSISTANT PHASE 1 -->
 
+<noscript><style>img[data-service-image] {display:none!important}</style></noscript>
+<script id="az-service-images">
+(() => {
+  // Service cards reserve their own space. Start their downloads near the screen.
+  const images = document.querySelectorAll('img[data-service-image]');
+  function show(image) {
+    image.src = image.dataset.serviceImage;
+    image.removeAttribute('data-service-image');
+  }
+  if (typeof IntersectionObserver !== 'function' || !matchMedia('(max-width: 900px)').matches) {
+    images.forEach(show);
+    return;
+  }
+  const observer = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      observer.unobserve(entry.target);
+      show(entry.target);
+    }
+  }, {rootMargin: '640px 0px'});
+  images.forEach(image => observer.observe(image));
+  window.addEventListener('beforeprint', () => {
+    observer.disconnect();
+    document.querySelectorAll('img[data-service-image]').forEach(show);
+  }, {once: true});
+})();
+</script>
 </body>
 </html>
