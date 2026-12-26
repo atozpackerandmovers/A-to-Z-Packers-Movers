@@ -53,9 +53,9 @@
         },
         "priceRange": "₹₹"}
     </script>
-<link href="https://fonts.googleapis.com" rel="preconnect"/>
-<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link media="(min-width: 901px)" href="https://fonts.googleapis.com" rel="preconnect"/>
+<link media="(min-width: 901px)" crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link media="(min-width: 901px)" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet"/>
 <style>
         body {
             box-sizing: border-box;
@@ -79,6 +79,8 @@
             --border-color: #dee2e6;
         }
         
+        @media (max-width: 900px) { body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; } }
+
         /* Header & Navigation */
         .header {
             background: var(--white);
@@ -1089,7 +1091,7 @@ f.parentNode.insertBefore(j,f);
 <div class="msg-match-grid">
 <div class="msg-card image-cover-card">
 <div class="service-image-wrap">
-<img fetchpriority="low" loading="lazy" decoding="async" src="./car-8b98ced99ab1baea.jpg" alt="Fast Car Transport in Odisha"/>
+<img fetchpriority="low" loading="lazy" decoding="async" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" data-service-image="./car-8b98ced99ab1baea.jpg" alt="Fast Car Transport in Odisha"/><noscript><img fetchpriority="low" loading="lazy" decoding="async" src="./car-8b98ced99ab1baea.jpg" alt="Fast Car Transport in Odisha"/></noscript>
 </div>
 <div class="service-card-text">
 <h3>Fast Car Transport in Odisha</h3>
@@ -1097,7 +1099,7 @@ f.parentNode.insertBefore(j,f);
 </div>
 <div class="msg-card image-cover-card-second">
 <div class="service-image-wrap">
-<img fetchpriority="low" loading="lazy" decoding="async" src="./car-9926e6f8affe3438.jpg" alt="Secure Door Pickup and Delivery"/>
+<img fetchpriority="low" loading="lazy" decoding="async" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" data-service-image="./car-9926e6f8affe3438.jpg" alt="Secure Door Pickup and Delivery"/><noscript><img fetchpriority="low" loading="lazy" decoding="async" src="./car-9926e6f8affe3438.jpg" alt="Secure Door Pickup and Delivery"/></noscript>
 </div>
 <div class="service-card-text">
 <h3>Secure Door Pickup &amp; Delivery</h3>
@@ -1105,7 +1107,7 @@ f.parentNode.insertBefore(j,f);
 </div>
 <div class="msg-card image-only-card">
 <div class="service-image-wrap">
-<img fetchpriority="low" loading="lazy" decoding="async" src="./car-f8574b4dc8ad4ae3.jpg" alt="Car transport visual block"/>
+<img fetchpriority="low" loading="lazy" decoding="async" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" data-service-image="./car-f8574b4dc8ad4ae3.jpg" alt="Car transport visual block"/><noscript><img fetchpriority="low" loading="lazy" decoding="async" src="./car-f8574b4dc8ad4ae3.jpg" alt="Car transport visual block"/></noscript>
 </div>
 </div>
 </div>
@@ -1961,6 +1963,33 @@ f.parentNode.insertBefore(j,f);
     bindForms();
     updateActiveLinks(normalizePage(location.hash || 'home'));
   });
+})();
+</script>
+<noscript><style>img[data-service-image] {display:none!important}</style></noscript>
+<script id="az-service-images">
+(() => {
+  // Service cards reserve their own space. Start their downloads near the screen.
+  const images = document.querySelectorAll('img[data-service-image]');
+  function show(image) {
+    image.src = image.dataset.serviceImage;
+    image.removeAttribute('data-service-image');
+  }
+  if (typeof IntersectionObserver !== 'function' || !matchMedia('(max-width: 900px)').matches) {
+    images.forEach(show);
+    return;
+  }
+  const observer = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      observer.unobserve(entry.target);
+      show(entry.target);
+    }
+  }, {rootMargin: '640px 0px'});
+  images.forEach(image => observer.observe(image));
+  window.addEventListener('beforeprint', () => {
+    observer.disconnect();
+    document.querySelectorAll('img[data-service-image]').forEach(show);
+  }, {once: true});
 })();
 </script>
 </body>
