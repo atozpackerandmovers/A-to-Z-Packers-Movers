@@ -474,7 +474,7 @@
     let azpPreviousModule='dashboard',azpHistoryNavigating=false;
     document.addEventListener('click', e=>{
       const btn=e.target.closest('[data-module]'); if(!btn) return;
-      const key=btn.dataset.module; if(!modules[key]) return;if(currentModule==='documents'&&key!=='documents'){const cabinet=document.getElementById('documents-list')?.__vehicleDocs;if(cabinet&&!cabinet.canLeave())return;cabinet?.destroy();}const fromModule=currentModule;if(fromModule!==key)azpPreviousModule=fromModule||'dashboard';if(!azpHistoryNavigating&&key==='salaryFinalApproval'&&fromModule!==key)history.pushState({azpModule:key,from:azpPreviousModule},'');currentModule=key;
+      const key=btn.dataset.module; if(!modules[key]) return;if(currentModule==='documents'&&key!=='documents'){const cabinet=document.getElementById('documents-list')?.__vehicleDocs;if(cabinet&&!cabinet.canLeave())return;cabinet?.destroy();}const fromModule=currentModule;if(fromModule!==key)azpPreviousModule=fromModule||'dashboard';if(!azpHistoryNavigating&&key==='salaryFinalApproval'&&fromModule!==key)history.pushState({azpModule:key,from:azpPreviousModule},'');if(key==='attendance'){window.azpAttendanceSelected='';window.azpAttendanceOpenDate='';window.azpAttendanceSheetMode='';}currentModule=key;
       document.body.classList.toggle('azp-attendance-mode',key==='attendance');
       document.querySelectorAll('.module-tab').forEach(t=>t.classList.toggle('active',t.dataset.module===key));
       document.querySelectorAll('#mobile-bottom button').forEach(t=>t.classList.toggle('bg-slate-900',t.dataset.module===key));
@@ -3150,7 +3150,7 @@
       });
       return [...map.values()].sort((a,b)=>a.name.localeCompare(b.name)||a.role.localeCompare(b.role));
     }
-    function azpAttStaffByKey(key){const wanted=String(key||''),normal=normName(wanted);return azpAttStaff().find(s=>s.key===wanted||s.master_id===wanted||normName(s.name)===normal)||null}
+    function azpAttStaffByKey(key){if(!String(key||"").trim())return null;const wanted=String(key||''),normal=normName(wanted);return azpAttStaff().find(s=>s.key===wanted||s.master_id===wanted||normName(s.name)===normal)||null}
     function azpAttDateEligible(staff,date){return !!(date&&azpAttEmploymentRanges(staff).some(x=>date>=x.start&&date<=x.end))}
     function azpAttEmploymentText(staff){const join=azpAttJoinDate(staff),end=azpAttInactiveDate(staff),reactivation=parseDateForCalc(staff?.reactivation_date||'');return join?(reactivation?`${join} • Reactivated ${reactivation}`:(end?`${join} – ${end}`:`${join} – Active`)):'Joining date required'}
     function azpAttRecordTime(r,index=0){return AZPAttendanceRules.time(r,index)}
