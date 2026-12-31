@@ -324,6 +324,7 @@
   <script src="repair-entry.js?v=20260928-1"></script>
   <script src="vehicle-documents.js?v=20260928-1"></script>
   <script src="vehicle-documents-store.js?v=20260928-1"></script>
+  <script src="vehicle-documents-frame.js?v=20270101-private1"></script>
   <script type="module">
     import { initializeApp, getApps, getApp } from 'https://www.gstatic.com/firebasejs/12.10.0/firebase-app.js';
     import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot, getDocs, runTransaction, writeBatch, serverTimestamp, query, orderBy } from 'https://www.gstatic.com/firebasejs/12.10.0/firebase-firestore.js';
@@ -3373,11 +3374,9 @@
       const e=AZPFuelLedger.entry(r);
       return `<div class="mt-3 text-sm"><p>Fuel: <b>${e.expense===null?'Not recorded':money(e.expense)}</b> · Company paid: <b>${e.paid===null?'Not recorded':money(e.paid)}</b> · Returned: <b>${money(e.returned)}</b></p><p class="font-bold mt-1">${e.known?`Entry difference: ${AZPFuelLedger.signed(e.delta)} — ${AZPFuelLedger.label(e.delta)}`:'Needs office review — missing cost / payment / driver'}</p>${r.meter_start!==undefined?`<p class="text-xs text-slate-500 mt-1">Meter ${azpEsc(r.meter_start)} → ${azpEsc(r.meter_end)} · ${azpEsc(r.distance)} KM · Mileage ${azpEsc(r.mileage)} · ${azpEsc(r.party_location||'')}</p>`:''}</div>`;
     }
-    function officeVehicleDocumentAccess(){return {vehicles:[...new Map(allData.filter(r=>r.module==='vehicleMaster'||r.collection==='vehicleMaster').map(r=>r.vehicle_number).filter(Boolean).map(v=>[AZPVehicleDocs.key(v),v])).values()],drivers:[...new Set(allData.filter(r=>r.module==='driverMaster'||r.collection==='driverMaster').map(r=>r.driver_name).filter(Boolean))]};}
-    const officeVehicleDocumentStore=AZPVehicleDocsStore.create({db,collectionName:MAIN_COLLECTION,doc,runTransaction,serverTimestamp,storage,storageRef,uploadBytes,getDownloadURL,allowed:officeVehicleDocumentAccess,actor:()=> 'Execution Office',isAdmin:()=>true});
     function renderVehicleDocumentCabinet(list,empty){
       empty?.classList.add('hidden');
-      AZPVehicleDocs.mount(list,{identity:'Execution Office',...officeVehicleDocumentAccess(),admin:true,rows:allData.filter(r=>r.module==='documents'||r.collection==='documents'),legacy:allData.filter(r=>(r.module==='vehicleMaster'||r.module==='documents')&&!r.record_type),save:officeVehicleDocumentStore.save,review:officeVehicleDocumentStore.review});
+      AZPPrivateVehicleFrame.mount(list,'office');
     }
     function renderList(key){
       const mod=modules[key]; if(!mod.collection)return;
