@@ -212,6 +212,7 @@
   <script defer src="repair-entry.js?v=20260928-1"></script>
   <script defer src="vehicle-documents.js?v=20260928-1"></script>
   <script defer src="vehicle-documents-store.js?v=20260928-1"></script>
+  <script defer src="vehicle-documents-frame.js?v=20270101-private1"></script>
   <script type="module">
     import { initializeApp, getApps, getApp } from 'https://www.gstatic.com/firebasejs/12.10.0/firebase-app.js';
     import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot, getDocs, runTransaction, serverTimestamp, query, where, writeBatch } from 'https://www.gstatic.com/firebasejs/12.10.0/firebase-firestore.js';
@@ -2570,27 +2571,13 @@
         <div class="card p-5"><h3 class="font-black text-xl">Nearest Services Near ${esc(x.name||currentUser.name)}</h3><p class="text-sm text-slate-500 font-bold mt-1">Only this logged-in driver's Production GPS coordinates are used. Manoj/office/Cuttack or browser location is never used.</p><div class="azp-nearby-source ${x.coords?'':'waiting'}">${x.coords?`📍 Driver: ${esc(x.name||currentUser.name)} • ${esc(d.id)}<br>Coordinates: ${x.lat.toFixed(6)}, ${x.lng.toFixed(6)}<br>Location updated: ${azpProdAge(x.ts)}`:`⚠️ ${esc(currentUser.name)} ki Production GPS coordinates abhi available nahi hain. Nearest Services tab tak disabled rahegi; koi default location nahi khulegi.`}</div><div class="azp-nearby-grid">${azpNearbyTypes.map(([i,l,q])=>`<button class="azp-nearby-btn" onclick="azpOpenNearby('${q}')" ${x.coords&&azpProdAuthUser?'':'disabled'}>${i} ${l}</button>`).join('')}</div><p class="text-xs text-slate-500 font-black mt-3">Build 2026.08.02.3 • Odia Daily Check + driver-location-only fix</p></div></div>`;
     }
 
-    function vehicleDocumentAccess(){
-      if(!currentUser)return {vehicles:[],drivers:[]};
-      const masters=byModule('vehicleMaster'),staff=staffMasterRecord()||{};
-      const admin=currentUser.role==='Admin Preview';
-      const explicit=[staff.assigned_vehicle,staff.vehicle_number,staff.vehicle_no,...masters.filter(v=>isMine(v)&&String(v.status||'').toLowerCase()!=='inactive').map(v=>v.vehicle_number)].filter(Boolean);
-      // Use current master assignment first; never infer access from old fuel/job history.
-      const values=admin?masters.map(v=>v.vehicle_number):explicit.length?explicit:[azpProdDriver()?.vehicle].filter(Boolean);
-      return {vehicles:[...new Map(values.map(v=>[AZPVehicleDocs.key(v),String(v)])).values()],drivers:admin?byModule('driverMaster').map(r=>r.driver_name).filter(Boolean):[currentUser.name]};
-    }
-    const vehicleDocumentStore=AZPVehicleDocsStore.create({db,collectionName:MAIN,doc,runTransaction,serverTimestamp,storage:getStorage(app),storageRef:repairStorageRef,uploadBytes:repairUploadBytes,getDownloadURL:repairDownloadURL,allowed:vehicleDocumentAccess,actor:()=>currentUser?.name||'',isAdmin:()=>currentUser?.role==='Admin Preview'});
-    function updateVehicleDocumentSession(){
-      const panel=document.getElementById('vehicle-document-session');if(!panel)return;
-      const user=prodAuth.currentUser;
-      panel.innerHTML='<b>Document upload login</b><p class="text-sm mt-2">'+(user?'Firebase UID: <code class="break-all">'+esc(user.uid)+'</code>':'Firebase login is missing. Open Live GPS and connect your authorised account.')+'</p><p class="text-sm mt-1">Account: '+esc(user?.email|| (user?'Anonymous account':'Not signed in'))+'</p><p class="text-sm mt-1">Vehicle access and file permissions are checked by Firebase Storage.</p>';
-    }
+    function updateVehicleDocumentSession(){ /* The secure iframe observes its own Firebase session. */ }
     function vehicle(){
       const content=document.getElementById('content');
       let host=document.getElementById('vehicle-document-cabinet');
-      if(!host){content.innerHTML='<div id="vehicle-document-session" class="card p-4 mb-4" role="status"></div><div id="vehicle-document-cabinet"></div>';host=document.getElementById('vehicle-document-cabinet');}
-      updateVehicleDocumentSession();
-      AZPVehicleDocs.mount(host,{identity:currentUser.name+'|'+currentUser.role,...vehicleDocumentAccess(),admin:currentUser.role==='Admin Preview',rows:byModule('documents'),legacy:[...byModule('vehicleMaster'),...byModule('documents').filter(r=>!r.record_type)],save:vehicleDocumentStore.save,review:vehicleDocumentStore.review});
+      if(!host){content.innerHTML='<div id="vehicle-document-cabinet"></div>';host=document.getElementById('vehicle-document-cabinet');}
+      const isOwner=currentUser.role==='Admin Preview';
+      AZPPrivateVehicleFrame.mount(host,isOwner?'office':'driver',isOwner?'':currentUser.name);
     }
     // Fuel settlement uses the same saved ledger as Execution, independent of attendance resets.
     const fuelRowsForMe=()=>byModule('fuel').filter(r=>currentUser&&(currentUser.role==='Admin Preview'||AZPFuelLedger.name(AZPFuelLedger.driver(r))===AZPFuelLedger.name(currentUser.name))).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||(b.createdAtMs||b.updatedAtMs||0)-(a.createdAtMs||a.updatedAtMs||0));
