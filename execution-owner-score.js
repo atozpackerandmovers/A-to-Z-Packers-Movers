@@ -1,7 +1,7 @@
 (function(root){
  'use strict';
  const UID='88IIhxscilQqcT0XsHqRpE0JC0V2',EMAIL='manojgatibbi506@gmail.com',PROJECT='az-packers-quotation';
- const STAFF=[['INDOOR_STAFF_ZD9A1Z','Sanju'],['INDOOR_STAFF_10HIAWK','Ranjit'],['INDOOR_STAFF_1MJSC46','Swagatika'],['INDOOR_STAFF_9JJREB','Srinivas']];
+ const STAFF=[['INDOOR_STAFF_ZD9A1Z','MAMA'],['INDOOR_STAFF_10HIAWK','Ranjit'],['INDOOR_STAFF_1MJSC46','Swagatika'],['INDOOR_STAFF_9JJREB','Srinivas']];
  function createWidget({auth,apiBase,getIdToken,reload,fetchImpl=fetch,render}){
   if(auth?.app?.options?.projectId!==PROJECT||apiBase!=='https://faultownergateway-onqwi7to4a-el.a.run.app')throw Error('Score service unavailable');
   let generation=0,active=null,disposed=false;
