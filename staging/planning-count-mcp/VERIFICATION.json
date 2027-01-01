@@ -1,0 +1,19 @@
+{
+  "status": "local-preparation-only",
+  "integrationVerified": false,
+  "baseMainCommit": "e26c7268df38e1c91e0d32fcf332c7a7b8c0b3c6",
+  "comparedPr1Commit": "9af7ea6f87a746ab8bb846b566d2400b27d798b5",
+  "newHandoverComparison": "pending; actual file and exact filename unavailable",
+  "stagingProjectId": null,
+  "proposedProjectIdNotProvisioned": "azp-planning-mcp-test-20261205",
+  "secureMcpTestLink": null,
+  "testDate": "2026-12-06",
+  "timezone": "Asia/Kolkata",
+  "expectedCount": 3,
+  "localSyntheticActualCount": 3,
+  "firestoreActualCount": null,
+  "chatgptActualCount": null,
+  "deploymentPerformed": false,
+  "productionChanged": false,
+  "merged": false
+}

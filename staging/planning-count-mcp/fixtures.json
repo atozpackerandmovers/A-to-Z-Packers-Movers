@@ -1,0 +1,8 @@
+[
+  {"synthetic":true,"module":"jobs","job_id":"TEST-001","work_date":"2026-12-06"},
+  {"synthetic":true,"module":"jobs","job_id":"TEST-002","work_date":"2026-12-06"},
+  {"synthetic":true,"module":"jobs","job_id":"TEST-003","work_date":"2026-12-06"},
+  {"synthetic":true,"module":"jobs","job_id":"TEST-003","work_date":"2026-12-06"},
+  {"synthetic":true,"module":"jobs","job_id":"TEST-004","work_date":"2026-12-05"},
+  {"synthetic":true,"module":"jobs","job_id":"TEST-005","work_date":"2026-12-07"}
+]
