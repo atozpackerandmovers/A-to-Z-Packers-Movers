@@ -26,15 +26,100 @@ function mount(host,config){
  if(host.querySelector('.vd-root')&&host.__vehicleDocs&&host.__vehicleDocs.identity===config.identity){host.__vehicleDocs.update(config);return;}
  host.__vehicleDocs?.destroy();
  let cfg=config,vehicle=cfg.vehicles[0]||'',driver=cfg.drivers[0]||'',pages=[],busy=false,requestId=crypto.randomUUID();
- host.innerHTML=`<section class="vd-root"><header class="vd-hero"><small>A TO Z • VEHICLE PAPERS</small><h2>Vehicle Documents / गाड़ी के कागज़</h2><p>Named photos, complete pages and validity — together in one place.</p></header><div class="vd-panel vd-grid"><label>Vehicle / गाड़ी<select data-v="vehicle"></select></label><label>Driver licence belongs to<select data-v="driver"></select></label></div><div class="vd-panel"><div class="vd-actions"><button data-v="inspect">View all verified papers</button><button data-v="offline">Download offline copy</button></div><p>Offline copy opens from your phone’s Downloads. Download again after renewal. Office verification and expiry are shown separately.</p><p data-v="message" role="status" aria-live="polite"></p></div><details class="vd-panel" data-v="uploadBox"><summary>＋ Add photos / PDF • नया कागज़ जोड़ें</summary><p>Keep all four corners visible. Avoid glare. Zoom and check the writing before saving. Add both sides of RC/licence and every page.</p><form data-v="form"><div class="vd-grid"><label>Document type<select data-v="type">${TYPES.map(t=>`<option>${esc(t)}</option>`).join('')}</select></label><label>Document name<input data-v="name" value="RC" maxlength="100" required></label><label>Document number (optional)<input data-v="number" maxlength="100"></label><label>Valid until<input data-v="expiry" type="date"></label></div><label class="vd-check"><input data-v="noExpiry" type="checkbox"> No expiry printed on this document</label><div class="vd-actions"><label class="vd-button">📷 Take photo<input data-v="camera" type="file" accept="image/*" capture="environment" hidden></label><label class="vd-button">Upload photos / PDF<input data-v="files" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" multiple hidden></label></div><p>Up to 12 files • 15 MB each • 50 MB total. Name pages “Front”, “Back”, or “Page 1”.</p><div data-v="previews" class="vd-grid"></div><label class="vd-check"><input data-v="confirm" type="checkbox" required> I checked the vehicle/driver, all pages and readable text.</label><button data-v="save" type="submit">Save to Execution — send for verification</button><p data-v="saveStatus" role="status" aria-live="polite"></p></form></details><div data-v="records"></div></section>`;
+ host.innerHTML=`<section class="vd-root"><header class="vd-hero"><small>A TO Z • VEHICLE PAPERS</small><h2>Vehicle Documents / गाड़ी के कागज़</h2><p>Named photos, complete pages and validity — together in one place.</p></header><div class="vd-panel vd-grid"><label>Vehicle / गाड़ी<select data-v="vehicle"></select></label><label>Driver (licence only)<select data-v="driver"></select></label></div><p data-v="message" role="status" aria-live="polite"></p><div data-v="queue"></div><div class="vd-panel"><div class="vd-actions"><button data-v="inspect">View all verified papers</button><button data-v="offline">Download offline copy</button></div><p>Offline copy opens from your phone’s Downloads. Download again after renewal. Office verification and expiry are shown separately.</p></div><details class="vd-panel" data-v="uploadBox"><summary>＋ Add photos / PDF • नया कागज़ जोड़ें</summary><p>Keep all four corners visible. Avoid glare. Zoom and check the writing before saving. Add both sides of RC/licence and every page. Attach Permit Part A and Part B together in one entry.</p><form data-v="form"><div class="vd-grid"><label>Document type<select data-v="type">${TYPES.map(t=>`<option>${esc(t)}</option>`).join('')}</select></label><label>Document name<input data-v="name" value="RC" maxlength="100" required></label><label>Document number (optional)<input data-v="number" maxlength="100"></label><label>Valid until<input data-v="expiry" type="date"></label></div><label class="vd-check"><input data-v="noExpiry" type="checkbox"> No expiry printed on this document</label><div class="vd-actions"><label class="vd-button">📷 Take photo<input data-v="camera" type="file" accept="image/*" capture="environment" hidden></label><label class="vd-button">Upload photos / PDF<input data-v="files" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" multiple hidden></label></div><p>Up to 12 files • 15 MB each • 50 MB total. Name pages “Front”, “Back”, or “Page 1”.</p><div data-v="previews" class="vd-grid"></div><label class="vd-check"><input data-v="confirm" type="checkbox" required> I checked the vehicle/driver, all pages and readable text.</label><button data-v="save" type="submit">Save to Execution — send for verification</button><p data-v="saveStatus" role="status" aria-live="polite"></p></form></details><div data-v="records"></div></section>`;
  const el=n=>host.querySelector(`[data-v="${n}"]`),msg=t=>el('message').textContent=t;
- function choices(){for(const [n,values,selected] of [['vehicle',cfg.vehicles,vehicle],['driver',cfg.drivers,driver]]){el(n).innerHTML=values.length?values.map(v=>`<option value="${esc(v)}" ${key(v)===key(selected)?'selected':''}>${esc(v)}</option>`).join(''):'<option value="">No assignment found</option>';el(n).disabled=!cfg.admin&&values.length<2;}}
+ const pending=r=>r.verification_status==='Pending';
+ const reviewable=r=>cfg.admin&&r.record_type==='vehicleDocumentV2'&&(!cfg.canReview||cfg.canReview(r));
+ const awaiting=r=>pending(r)&&reviewable(r);
+ const saving=new Set();
+ function choices(){
+  for(const [n,values,selected] of [['vehicle',cfg.vehicles,vehicle],['driver',cfg.drivers,driver]]){
+   el(n).innerHTML=values.length?values.map(v=>{
+    const count=cfg.admin?cfg.rows.filter(r=>awaiting(r)&&(n==='vehicle'
+     ?r.document_type!=='Driving Licence'&&key(r.vehicle_number)===key(v)
+     :r.document_type==='Driving Licence'&&key(r.driver_name)===key(v))).length:0;
+    return `<option value="${esc(v)}" ${key(v)===key(selected)?'selected':''}>${esc(v)}${count?' · '+count+' pending':''}</option>`;
+   }).join(''):'<option value="">No assignment found</option>';
+   el(n).disabled=!cfg.admin&&values.length<2;
+  }
+ }
  function selectedRows(){return visible(cfg.rows,vehicle,driver);}
- function card(r){return `<article class="vd-card"><h3>${esc(r.document_name)}</h3><p><b>${esc(r.document_type==='Driving Licence'?r.driver_name:r.vehicle_number)}</b> · ${esc(r.document_number||'Number not recorded')}</p><p class="${expiry(r.expiry_date)==='Expired'?'vd-danger':''}">${esc(r.no_expiry?'No expiry printed':expiry(r.expiry_date))}${r.expiry_date?' · '+esc(r.expiry_date):''}</p><p>Office: <b>${esc(r.verification_status||'Pending')}</b> · ${r.pages?.length||0} file(s)</p><p class="vd-muted">Uploaded by ${esc(r.uploaded_by||'Office')} · ${esc(new Date(r.created_ms).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'}))}</p><div class="vd-actions"><button data-open="${esc(r.id)}">View / zoom</button>${cfg.admin&&(!cfg.canReview||cfg.canReview(r))?`<button data-review="${esc(r.id)}" data-status="Verified">Verify</button><button data-review="${esc(r.id)}" data-status="Rejected">Reject</button>`:''}</div></article>`;}
- function records(){const rows=selectedRows(),gg=groups(rows);el('records').innerHTML=`${!vehicle?'<div class="vd-panel">No current vehicle assignment found. Office: set Assigned Vehicle in Driver Master or Assigned Driver in Vehicle Master.</div>':''}<div class="vd-panel"><h3>Document checklist</h3><div class="vd-chips">${TYPES.filter(t=>t!=='Other').map(t=>{const g=gg.find(x=>x.name===t),r=g?.current;return `<span>${esc(t)}: <b>${r?'Verified copy':g?'Pending / needs review':'Not uploaded'}</b></span>`;}).join('')}</div></div>${gg.map(g=>`<section class="vd-panel"><h3>${esc(g.name)}</h3>${g.current?card(g.current):'<p>No office-verified copy yet.</p>'}${g.history.filter(r=>r!==g.current&&r.verification_status==='Pending').map(card).join('')}<details><summary>Previous / other versions (${g.history.filter(r=>r!==g.current&&r.verification_status!=='Pending').length})</summary>${g.history.filter(r=>r!==g.current&&r.verification_status!=='Pending').map(card).join('')}</details></section>`).join('')}${!rows.length?'<div class="vd-panel">No document photos uploaded yet. Use “Add photos / PDF” above. Existing renewal dates are listed below.</div>':''}`;
+ function validity(r){return r.no_expiry?'No expiry printed':expiry(r.expiry_date);}
+ function target(r){return r.document_type==='Driving Licence'?r.driver_name:r.vehicle_number;}
+ function renderCard(r,index){
+  const status=r.verification_status||'Unknown';
+  const actions=reviewable(r)?`<div class="vd-actions">
+   ${status!=='Verified'?`<button data-review="${index}" data-status="Verified">Approve / Verify</button>`:''}
+   ${status!=='Rejected'?`<button data-review="${index}" data-status="Rejected">Reject</button>`:''}
+  </div>`:'';
+  return `<article class="vd-card">
+   <h3>${esc(r.document_name)}</h3>
+   <p><b>${esc(target(r))}</b> · ${esc(r.document_number||'Number not recorded')}</p>
+   <p class="${validity(r)==='Expired'?'vd-danger':''}">${esc(validity(r))}${r.expiry_date?' · '+esc(r.expiry_date):''}</p>
+   <p>Office: <b>${esc(status)}</b> · ${r.pages?.length||0} file(s)</p>
+   ${r.pages?.length?`<p>${r.pages.map(p=>esc(p.name)).join(' · ')}</p>`:''}
+   <p class="vd-muted">Uploaded by ${esc(r.uploaded_by||'Office')} · ${esc(new Date(r.created_ms).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'}))}</p>
+   <div class="vd-actions"><button data-open="${index}">View / zoom</button>
+    ${pending(r)?actions:''}
+   </div>
+   ${!pending(r)&&actions?`<details><summary>Change office decision</summary>${actions}</details>`:''}
+   ${pending(r)&&cfg.admin&&!reviewable(r)?'<p>Read-only history. Upload a new copy to request approval.</p>':''}
+  </article>`;
+ }
+ function checklist(gg){
+  return TYPES.filter(t=>t!=='Other').map(t=>{
+   const g=gg.find(x=>x.name===t),r=g?.current;
+   const states=[];
+   if(r)states.push('Verified · '+validity(r));
+   if(g?.history.some(pending))states.push(r?'Renewal pending':'Pending');
+   if(!states.length)states.push(g?'No verified copy':'Not uploaded');
+   return `<span>${esc(t)}: <b class="${r&&validity(r)==='Expired'?'vd-danger':''}">${esc(states.join(' / '))}</b></span>`;
+  }).join('');
+ }
+ function records(){
+  const rows=selectedRows(),gg=groups(rows);
+  const card=r=>renderCard(r,rows.indexOf(r));
+  const queue=rows.filter(awaiting).sort((a,b)=>b.created_ms-a.created_ms);
+  el('queue').innerHTML=cfg.admin?`<section class="vd-panel vd-queue">
+   <h3>Pending approvals · ${queue.length}</h3>
+   <p>${queue.length?'Check each file, number and expiry before approving. One decision covers every file in that entry.':'No approvals waiting for this vehicle and selected licence.'}</p>
+   ${queue.map(card).join('')}
+  </section>`:'';
+  el('records').innerHTML=`${!vehicle?'<div class="vd-panel">No current vehicle assignment found. Office: set Assigned Vehicle in Driver Master or Assigned Driver in Vehicle Master.</div>':''}
+   <div class="vd-panel"><h3>Document checklist</h3><div class="vd-chips">${checklist(gg)}</div></div>
+   ${gg.map(g=>{
+    const older=g.history.filter(r=>r!==g.current&&!pending(r));
+    return `<section class="vd-panel"><h3>${esc(g.name)}</h3>
+     ${g.current?card(g.current):'<p>No office-verified copy yet.</p>'}
+     ${g.history.filter(r=>pending(r)&&!awaiting(r)).map(card).join('')}
+     ${older.length?`<details><summary>Previous / other versions (${older.length})</summary>${older.map(card).join('')}</details>`:''}
+    </section>`;
+   }).join('')}
+   ${!rows.length?'<div class="vd-panel">No document photos uploaded yet. Use “Add photos / PDF” above.</div>':''}`;
  const legacy=cfg.legacy.filter(r=>key(r.vehicle_number)===key(vehicle));if(legacy.length)el('records').insertAdjacentHTML('beforeend',`<details class="vd-panel"><summary>Existing renewal dates (photos not attached)</summary>${legacy.map(r=>`<p>Insurance ${esc(r.insurance_expiry||'—')} · PUC ${esc(r.pollution_expiry||'—')} · Fitness ${esc(r.fitness_expiry||'—')} · Permit ${esc(r.permit_expiry||'—')}</p>`).join('')}</details>`);
- el('records').querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>view([rows.find(r=>r.id===b.dataset.open)]));
- el('records').querySelectorAll('[data-review]').forEach(b=>b.onclick=async()=>{const r=rows.find(x=>x.id===b.dataset.review);if(!confirm(`${b.dataset.status==='Verified'?'Verify':'Reject'} ${r.document_name} for ${r.vehicle_number||r.driver_name}?`))return; b.disabled=true;try{await cfg.review(r.id,b.dataset.status,r);msg('Office review saved.');}catch(e){msg('Review not saved: '+e.message);}finally{b.disabled=false;}});
+  for(const panel of [el('queue'),el('records')]){
+   panel.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>view([rows[Number(b.dataset.open)]]));
+   panel.querySelectorAll('[data-review]').forEach(b=>{
+    const r=rows[Number(b.dataset.review)],id=JSON.stringify([target(r),r.id]);
+    b.disabled=saving.has(id);
+    b.onclick=async()=>{
+     if(!b.isConnected||!reviewable(r)||saving.has(id))return;
+     const action=b.dataset.status==='Verified'?'Approve':'Reject';
+     const details=[target(r),r.document_number,validity(r),r.expiry_date].filter(Boolean).join(' · ');
+     if(!confirm(`${action} ${r.document_name} (${r.pages?.length||0} files)?\n${details}`))return;
+     saving.add(id);
+     const controls=b.closest('article').querySelectorAll('[data-review]');
+     controls.forEach(c=>c.disabled=true);
+     try{await cfg.review(r.id,b.dataset.status,r);msg(r.document_name+' · '+target(r)+' · '+b.dataset.status);}
+     catch(e){msg('Review not saved: '+e.message);}
+     finally{
+      saving.delete(id);
+      if(b.isConnected)controls.forEach(c=>c.disabled=false);
+      else if(host.__vehicleDocs?.identity===cfg.identity)records();
+     }
+    };
+   });
+  }
  }
  function modal(title){const d=document.createElement('dialog');d.className='vd-dialog';d.innerHTML=`<div class="vd-root"><div class="vd-actions"><h2>${esc(title)}</h2><button data-close>Close ✕</button></div><div data-body></div></div>`;document.body.append(d);d.querySelector('[data-close]').onclick=()=>d.close();d.onclose=()=>d.remove();d.showModal();return d.querySelector('[data-body]');}
  async function resolvePage(r,p,i){return safeURL(cfg.resolvePage?await cfg.resolvePage(r,p,i):p.url);}
